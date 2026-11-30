@@ -232,7 +232,7 @@ final class ActionRunner: ObservableObject {
         return Self.mixMatch(name, conn.mix)
     }
 
-    static func mixMatch(_ name: String, _ items: [MixItem]) -> MixItem? {
+    nonisolated static func mixMatch(_ name: String, _ items: [MixItem]) -> MixItem? {
         let q = name.trimmingCharacters(in: .whitespaces).lowercased()
         guard !q.isEmpty else { return nil }
         if q == "master" || q == "system" { return items.first { $0.id == "master" } }
@@ -240,7 +240,7 @@ final class ActionRunner: ObservableObject {
     }
 
     // Loose name matching for spoken or remembered names: exact, prefix, word prefix, contains, letters in order.
-    static func best<T>(_ query: String, _ items: [T], _ name: (T) -> String) -> T? {
+    nonisolated static func best<T>(_ query: String, _ items: [T], _ name: (T) -> String) -> T? {
         let q = query.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return nil }
         let squashed = q.replacingOccurrences(of: " ", with: "")
@@ -271,7 +271,7 @@ final class ActionRunner: ObservableObject {
         return top
     }
 
-    private static func inOrder(_ q: String, _ s: String) -> Bool {
+    nonisolated private static func inOrder(_ q: String, _ s: String) -> Bool {
         var it = s.makeIterator()
         for ch in q {
             var found = false
