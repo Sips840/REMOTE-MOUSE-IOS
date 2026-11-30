@@ -12,7 +12,7 @@ Your own Remote Mouse: an iPhone / iPad app that drives a Windows laptop over Wi
 
 1. **Laptop**: install the .NET 8 Desktop Runtime, then in `windows/RemotePad.Agent` run
    `dotnet publish -c Release -r win-x64 --self-contained false -o publish` and start `publish\RemotePad.Agent.exe`.
-   Allow it through Windows Firewall on Private networks. It prints its IP, port 50505 and (on first connect) a PIN.
+   Allow it through Windows Firewall on Private networks (ports 50505 and 50506; 50506 carries file transfers). It prints its IP, port 50505 and (on first connect) a PIN.
 2. **Phone / iPad**: copy `ipad/RemotePad.swiftpm` to the iPad (Files, iCloud Drive or AirDrop) and open it in
    Swift Playgrounds, then press Run. On a Mac you can open the same folder in Xcode and run it on an iPhone.
    Allow Local Network access when iOS asks.
@@ -33,6 +33,7 @@ Each one is full screen; the bottom dock switches between them, the top left but
 | Windows | Open windows with real icons on little shelves; tap to switch, long press to close |
 | Web | Back, forward, tabs, full screen, zoom, reload, home; open any URL or search; editable bookmarks; recent links |
 | Clipboard | Send the phone clipboard to the laptop (and paste), pull the laptop clipboard to the phone, auto receive, searchable history with pin, export CSV / TXT / PDF |
+| Files | Send photos, videos and files to the laptop (`Downloads\RemotePad`), browse the laptop's Desktop, Documents, Downloads, Pictures, Videos and Music and download from them, right-click a file on the laptop and choose Send to > RemotePad to push it to the phone; progress, cancel, retry, searchable history, CSV export |
 | Power | Hold to confirm shut down, restart, sleep, hibernate, sign out, lock; countdown with Abort |
 | Status | CPU, RAM, temperature gauges, battery, network, disks, top processes, sparklines, CSV / PDF export |
 | Playground | Spin knob with momentum, lights out puzzle, particle swarm with faders, bubble wrap |

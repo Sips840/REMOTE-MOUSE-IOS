@@ -75,6 +75,12 @@ final class Connection: ObservableObject {
 
     var isConnected: Bool { phase == .connected }
 
+    // File transfer: a second socket on port + 1, authenticated with the same pairing token.
+    var onOffer: ((String, String, Double) -> Void)?
+    var dataHost: String? { resolvedIP ?? ((target?.host.isEmpty ?? true) ? nil : target?.host) }
+    var dataPort: Int { (target?.port ?? 50505) + 1 }
+    var currentToken: String? { target.flatMap { token(for: $0) } }
+
     var displayName: String {
         target?.name ?? hostName ?? "laptop"
     }
@@ -84,6 +90,7 @@ final class Connection: ObservableObject {
     func connect(_ l: Laptop) {
         teardown()
         target = l
+        resolvedIP = nil
         attempt = 0
         auto = true
         byeMsg = nil
@@ -374,6 +381,10 @@ final class Connection: ObservableObject {
             if let m = decode(MediaState.self, obj) { media = m }
         case "clip":
             if ref == nil, let s = obj["s"] as? String { clipPushed(s) }
+        case "file.offer":
+            if let id = obj["id"] as? String {
+                onOffer?(id, obj["name"] as? String ?? "file", (obj["size"] as? NSNumber)?.doubleValue ?? 0)
+            }
         case "err":
             if ref == nil, let msg = obj["msg"] as? String {
                 toasts.show(msg, .error)

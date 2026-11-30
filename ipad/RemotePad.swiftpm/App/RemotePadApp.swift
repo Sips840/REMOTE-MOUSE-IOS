@@ -7,6 +7,7 @@ struct RemotePadApp: App {
     @StateObject private var conn: Connection
     @StateObject private var disco = Discovery()
     @StateObject private var keys = KeyState()
+    @StateObject private var transfers: Transfers
     @State private var safe: Bool
 
     init() {
@@ -16,7 +17,12 @@ struct RemotePadApp: App {
         let t = Toasts()
         _store = StateObject(wrappedValue: s)
         _toasts = StateObject(wrappedValue: t)
-        _conn = StateObject(wrappedValue: Connection(store: s, toasts: t))
+        let c = Connection(store: s, toasts: t)
+        let tr = Transfers(conn: c, store: s, toasts: t)
+        // "Send to > RemotePad" on the laptop: fetch it straight away.
+        c.onOffer = { [weak tr] id, name, size in tr?.offer(id: id, name: name, size: size) }
+        _conn = StateObject(wrappedValue: c)
+        _transfers = StateObject(wrappedValue: tr)
         _safe = State(initialValue: Trace.lastLaunchFailed)
         Trace.log("app init done, safe mode \(Trace.lastLaunchFailed)")
     }
@@ -39,6 +45,7 @@ struct RemotePadApp: App {
                     .environmentObject(conn)
                     .environmentObject(disco)
                     .environmentObject(keys)
+                    .environmentObject(transfers)
             }
         }
     }

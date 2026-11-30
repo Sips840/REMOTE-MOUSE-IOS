@@ -164,6 +164,7 @@ struct RootView: View {
         case .windows: WindowsScreen()
         case .web: WebScreen()
         case .clipboard: ClipboardScreen()
+        case .files: FilesScreen()
         case .power: PowerScreen()
         case .status: StatusScreen()
         case .playground: PlaygroundScreen()

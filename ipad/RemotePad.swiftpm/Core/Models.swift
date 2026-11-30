@@ -4,7 +4,7 @@ import UIKit
 // MARK: - Sections
 
 enum Section: String, Codable, CaseIterable, Identifiable {
-    case trackpad, media, keyboard, keys, apps, windows, web, clipboard, power, status, playground, devices, settings
+    case trackpad, media, keyboard, keys, apps, windows, web, clipboard, files, power, status, playground, devices, settings
 
     var id: String { rawValue }
 
@@ -18,6 +18,7 @@ enum Section: String, Codable, CaseIterable, Identifiable {
         case .windows: return "Windows"
         case .web: return "Web"
         case .clipboard: return "Clipboard"
+        case .files: return "Files"
         case .power: return "Power"
         case .status: return "Status"
         case .playground: return "Playground"
@@ -36,6 +37,7 @@ enum Section: String, Codable, CaseIterable, Identifiable {
         case .windows: return "macwindow.on.rectangle"
         case .web: return "globe"
         case .clipboard: return "doc.on.clipboard"
+        case .files: return "arrow.up.arrow.down.circle"
         case .power: return "power"
         case .status: return "cpu"
         case .playground: return "sparkles"
@@ -54,6 +56,7 @@ enum Section: String, Codable, CaseIterable, Identifiable {
         case .windows: return "Switch open windows"
         case .web: return "Browser controls, bookmarks"
         case .clipboard: return "Phone to laptop clipboard"
+        case .files: return "Send and browse files"
         case .power: return "Shutdown, sleep, lock"
         case .status: return "CPU, RAM, temperature"
         case .playground: return "Toys for idle hands"
@@ -62,7 +65,7 @@ enum Section: String, Codable, CaseIterable, Identifiable {
         }
     }
 
-    static let dock: [Section] = [.trackpad, .media, .keyboard, .keys, .apps, .windows, .web, .clipboard, .power, .status, .playground]
+    static let dock: [Section] = [.trackpad, .media, .keyboard, .keys, .apps, .windows, .web, .clipboard, .files, .power, .status, .playground]
 }
 
 // MARK: - Persisted models
@@ -121,6 +124,23 @@ struct ClipItem: Codable, Identifiable, Hashable {
     var pinned = false
 }
 
+struct TransferRecord: Codable, Identifiable, Hashable {
+    enum Dir: String, Codable { case up, down }
+    enum State: String, Codable { case done, failed, cancelled }
+    var id = UUID()
+    var name: String
+    var size: Double
+    var dir: Dir
+    var date = Date()
+    var state: State
+    var laptop: String?
+    var error: String?
+    var local: String?        // file name in Received (downloads) or Outgoing (staged uploads)
+    var remoteRoot: String?
+    var remotePath: String?
+    var offer: String?
+}
+
 struct AppItem: Codable, Identifiable, Hashable {
     var id: String
     var name: String
@@ -152,6 +172,7 @@ struct Persisted: Codable {
     var lastSection: Section = .trackpad
     var draft = ""
     var toys = ToyScores()
+    var transfers: [TransferRecord] = []
     // Only used when the Keychain refuses to store (seen in some sideload setups).
     var tokenFallback: [String: String] = [:]
 
@@ -208,6 +229,7 @@ extension Persisted {
         lastSection = c.get(.lastSection, d.lastSection)
         draft = c.get(.draft, d.draft)
         toys = c.get(.toys, d.toys)
+        transfers = c.get(.transfers, d.transfers)
         tokenFallback = c.get(.tokenFallback, d.tokenFallback)
     }
 }

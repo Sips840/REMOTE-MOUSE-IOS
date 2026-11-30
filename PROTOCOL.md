@@ -92,3 +92,54 @@ Mods: `ctrl`, `alt`, `shift`, `win`.
 - The agent never runs a command string sent by the client. Apps launch only by catalog id, windows only by an id it listed, URLs only when they parse as absolute `http`/`https`.
 - Tokens are stored hashed (SHA-256) on the laptop. 3 wrong PINs closes the connection.
 - One client at a time; a new paired client replaces the old one (old one gets `bye`).
+
+## File transfer (v2.1)
+
+Small control messages go over the normal connection. File bytes go over a separate **data connection** on
+port `control port + 1` (default `50506`), so a big transfer never delays mouse or keyboard messages.
+
+### Control messages
+
+iPad to agent:
+
+| t | fields | notes |
+|---|---|---|
+| `fs.roots` | | reply `fs.roots` |
+| `fs.list` | `root`, `path` | `path` is relative to the root, `/` separated, `""` = the root itself; reply `fs.list` |
+| `file.reveal` | `root`, `path` | opens Explorer with the file selected; `ok` or `err` |
+| `file.open` | `root`, `path` | opens the file with its default app; refused for programs and scripts (`err`) |
+
+Agent to iPad:
+
+| t | fields | notes |
+|---|---|---|
+| `fs.roots` | `items: [{id, name}]` | ids: `desktop`, `documents`, `downloads`, `pictures`, `videos`, `music`, `received` (`Downloads\RemotePad`) |
+| `fs.list` | `root`, `path`, `items: [{name, dir, size, mod}]`, `more?` | folders first, then by name; hidden and system entries skipped; at most 2000 items (`more: true` when cut); `mod` is ISO 8601 |
+| `file.offer` | `id`, `name`, `size` | the user chose "Send to > RemotePad" on the laptop; the iPad fetches it with a data `get {offer}`. Offers wait (up to 1 hour) until a paired iPad is connected, then are sent right after pairing/welcome |
+
+### Data connection
+
+The iPad opens a new TCP connection to the data port and sends one JSON header line (max 8 KB). Every header carries
+`token` (the same pairing token used in `hello`); a bad or missing token gets `err` and the socket closes.
+
+Upload (iPad to laptop):
+
+```
+-> {"t":"put","token":"...","name":"IMG_0412.HEIC","size":2483021}\n<2483021 raw bytes>
+<- {"t":"put.ok","name":"IMG_0412.HEIC","root":"received","path":"IMG_0412.HEIC","size":2483021}\n
+```
+
+The agent saves into `%USERPROFILE%\Downloads\RemotePad`. The name is reduced to a plain file name (no folders,
+no invalid or reserved names) and gets ` (1)`, ` (2)`... instead of overwriting. Bytes go to a `.part` file that is
+renamed when complete and deleted if the connection drops. `put.ok` carries the final name.
+
+Download (laptop to iPad), either a browsed file or an offer:
+
+```
+-> {"t":"get","token":"...","root":"desktop","path":"Reports/q3.pdf"}\n
+-> {"t":"get","token":"...","offer":"6f1c..."}\n
+<- {"t":"get.ok","name":"q3.pdf","size":88210}\n<88210 raw bytes>
+```
+
+Errors at any point: `{"t":"err","msg":"..."}\n`, then the agent closes the socket. Paths containing `..`, drive letters
+or anything that resolves outside the root are refused. The agent closes data connections idle for 30 s.

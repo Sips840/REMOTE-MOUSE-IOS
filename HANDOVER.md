@@ -39,6 +39,8 @@ v1.1 (added with the custom UI):
 - Clipboard: send phone clipboard to the laptop (optionally paste), pull the laptop clipboard to the phone,
   searchable history with export.
 - Power: shutdown, restart, sleep, hibernate, log off, lock, with hold to confirm and an abort window.
+- Files: phone to laptop (into `Downloads\RemotePad`), browse and download laptop folders, Explorer "Send to > RemotePad"
+  pushes to the phone. Bytes go over a second socket on port 50506 so input never lags. See PROTOCOL.md v2.1.
 - Playground: fidget knob, glowing toggle puzzle, particle field, bubble wrap.
 - Light theme (soft grey, raised controls) and dark theme (charcoal, toggles glow when on).
 
