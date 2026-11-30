@@ -1,0 +1,376 @@
+import Foundation
+import UIKit
+
+// MARK: - Sections
+
+enum Section: String, Codable, CaseIterable, Identifiable {
+    case trackpad, media, keyboard, keys, apps, windows, web, clipboard, power, status, playground, devices, settings
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .trackpad: return "Trackpad"
+        case .media: return "Media"
+        case .keyboard: return "Keyboard"
+        case .keys: return "Keys"
+        case .apps: return "Apps"
+        case .windows: return "Windows"
+        case .web: return "Web"
+        case .clipboard: return "Clipboard"
+        case .power: return "Power"
+        case .status: return "Status"
+        case .playground: return "Playground"
+        case .devices: return "Devices"
+        case .settings: return "Settings"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .trackpad: return "cursorarrow.motionlines"
+        case .media: return "play.circle"
+        case .keyboard: return "keyboard"
+        case .keys: return "command"
+        case .apps: return "square.grid.2x2"
+        case .windows: return "macwindow.on.rectangle"
+        case .web: return "globe"
+        case .clipboard: return "doc.on.clipboard"
+        case .power: return "power"
+        case .status: return "cpu"
+        case .playground: return "sparkles"
+        case .devices: return "laptopcomputer"
+        case .settings: return "gearshape"
+        }
+    }
+
+    var blurb: String {
+        switch self {
+        case .trackpad: return "Move, click, scroll, drag"
+        case .media: return "Volume knob, playback, outputs"
+        case .keyboard: return "Live typing and compose"
+        case .keys: return "Fn, numpad, shortcuts"
+        case .apps: return "Launch installed apps"
+        case .windows: return "Switch open windows"
+        case .web: return "Browser controls, bookmarks"
+        case .clipboard: return "Phone to laptop clipboard"
+        case .power: return "Shutdown, sleep, lock"
+        case .status: return "CPU, RAM, temperature"
+        case .playground: return "Toys for idle hands"
+        case .devices: return "Laptops and pairing"
+        case .settings: return "Tuning, theme, backup"
+        }
+    }
+
+    static let dock: [Section] = [.trackpad, .media, .keyboard, .keys, .apps, .windows, .web, .clipboard, .power, .status, .playground]
+}
+
+// MARK: - Persisted models
+
+struct Laptop: Codable, Identifiable, Hashable {
+    var id = UUID()
+    var name: String
+    var host: String
+    var port: Int = 50505
+    var service: String?
+    var agentId: String?
+    var lastConnected: Date?
+    var addedAt = Date()
+
+    var address: String { host.isEmpty ? (service ?? "Bonjour") : "\(host):\(port)" }
+}
+
+enum ThemeMode: String, Codable, CaseIterable, Identifiable {
+    case system, light, dark
+    var id: String { rawValue }
+    var title: String { rawValue.capitalized }
+}
+
+struct Settings: Codable, Equatable {
+    var sensitivity = 1.6
+    var acceleration = 0.8
+    var scrollSpeed = 1.0
+    var naturalScroll = true
+    var tapToClick = true
+    var longPressRightClick = true
+    var threeFinger = true
+    var touchEffects = true
+    var haptics = true
+    var theme: ThemeMode = .system
+    var aurora = true
+    var keepScreenOn = true
+    var clipAutoReceive = true
+    var clipAutoCopy = false
+    var pasteAfterSend = false
+    var powerDelay = 10
+}
+
+struct Bookmark: Codable, Identifiable, Hashable {
+    var id = UUID()
+    var name: String
+    var url: String
+}
+
+struct ClipItem: Codable, Identifiable, Hashable {
+    enum Dir: String, Codable { case toLaptop, fromLaptop }
+    var id = UUID()
+    var text: String
+    var dir: Dir
+    var date = Date()
+    var laptop: String?
+    var pinned = false
+}
+
+struct AppItem: Codable, Identifiable, Hashable {
+    var id: String
+    var name: String
+}
+
+struct AppCache: Codable {
+    var items: [AppItem]
+    var updated: Date?
+}
+
+struct ToyScores: Codable, Equatable {
+    var spins = 0.0
+    var bestRPM = 0.0
+    var lightsBest: Int?
+    var lightsWins = 0
+    var popped = 0
+}
+
+struct Persisted: Codable {
+    var laptops: [Laptop] = []
+    var lastLaptopId: UUID?
+    var settings = Settings()
+    var pins: [String] = []
+    var hiddenApps: [String] = []
+    var bookmarks: [Bookmark] = Persisted.defaultBookmarks
+    var urlHistory: [String] = []
+    var clips: [ClipItem] = []
+    var appCache: [String: AppCache] = [:]
+    var lastSection: Section = .trackpad
+    var draft = ""
+    var toys = ToyScores()
+    // Only used when the Keychain refuses to store (seen in some sideload setups).
+    var tokenFallback: [String: String] = [:]
+
+    static let defaultBookmarks = [
+        Bookmark(name: "YouTube", url: "https://www.youtube.com"),
+        Bookmark(name: "Netflix", url: "https://www.netflix.com"),
+        Bookmark(name: "Facebook", url: "https://www.facebook.com")
+    ]
+}
+
+// Old or partial files still load: every field falls back to its default.
+extension KeyedDecodingContainer {
+    func get<T: Decodable>(_ key: Key, _ fallback: T) -> T {
+        (try? decodeIfPresent(T.self, forKey: key)) ?? fallback
+    }
+}
+
+extension Settings {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = Settings()
+        sensitivity = c.get(.sensitivity, d.sensitivity)
+        acceleration = c.get(.acceleration, d.acceleration)
+        scrollSpeed = c.get(.scrollSpeed, d.scrollSpeed)
+        naturalScroll = c.get(.naturalScroll, d.naturalScroll)
+        tapToClick = c.get(.tapToClick, d.tapToClick)
+        longPressRightClick = c.get(.longPressRightClick, d.longPressRightClick)
+        threeFinger = c.get(.threeFinger, d.threeFinger)
+        touchEffects = c.get(.touchEffects, d.touchEffects)
+        haptics = c.get(.haptics, d.haptics)
+        theme = c.get(.theme, d.theme)
+        aurora = c.get(.aurora, d.aurora)
+        keepScreenOn = c.get(.keepScreenOn, d.keepScreenOn)
+        clipAutoReceive = c.get(.clipAutoReceive, d.clipAutoReceive)
+        clipAutoCopy = c.get(.clipAutoCopy, d.clipAutoCopy)
+        pasteAfterSend = c.get(.pasteAfterSend, d.pasteAfterSend)
+        powerDelay = c.get(.powerDelay, d.powerDelay)
+    }
+}
+
+extension Persisted {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = Persisted()
+        laptops = c.get(.laptops, d.laptops)
+        lastLaptopId = try? c.decodeIfPresent(UUID.self, forKey: .lastLaptopId)
+        settings = c.get(.settings, d.settings)
+        pins = c.get(.pins, d.pins)
+        hiddenApps = c.get(.hiddenApps, d.hiddenApps)
+        bookmarks = c.get(.bookmarks, d.bookmarks)
+        urlHistory = c.get(.urlHistory, d.urlHistory)
+        clips = c.get(.clips, d.clips)
+        appCache = c.get(.appCache, d.appCache)
+        lastSection = c.get(.lastSection, d.lastSection)
+        draft = c.get(.draft, d.draft)
+        toys = c.get(.toys, d.toys)
+        tokenFallback = c.get(.tokenFallback, d.tokenFallback)
+    }
+}
+
+extension ToyScores {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        spins = c.get(.spins, 0)
+        bestRPM = c.get(.bestRPM, 0)
+        lightsBest = try? c.decodeIfPresent(Int.self, forKey: .lightsBest)
+        lightsWins = c.get(.lightsWins, 0)
+        popped = c.get(.popped, 0)
+    }
+}
+
+// What goes into a settings export. Tokens never leave the device.
+struct SettingsExport: Codable {
+    var app = "RemotePad"
+    var version = 1
+    var exportedAt = Date()
+    var settings: Settings
+    var laptops: [Laptop]
+    var pins: [String]
+    var hiddenApps: [String]
+    var bookmarks: [Bookmark]
+}
+
+// MARK: - Live models (from the agent)
+
+struct NowPlaying: Decodable, Equatable {
+    var title: String?
+    var artist: String?
+    var app: String?
+    var playing: Bool?
+}
+
+struct AudioInfo: Decodable, Equatable {
+    var device: String?
+    var volume: Double?
+    var muted: Bool?
+    var outputs: [String]?
+}
+
+struct Monitor: Decodable, Hashable {
+    var name: String?
+    var w: Int
+    var h: Int
+    var x: Int?
+    var y: Int?
+    var hz: Int?
+    var primary: Bool?
+}
+
+struct Info: Decodable {
+    var host: String
+    var os: String?
+    var user: String?
+    var cpu: String?
+    var cores: Int?
+    var ram: Double?
+    var audio: AudioInfo?
+    var monitors: [Monitor]?
+    var brightness: Double?
+    var media: NowPlaying?
+}
+
+struct MediaState: Decodable, Equatable {
+    var device: String?
+    var volume: Double?
+    var muted: Bool?
+    var title: String?
+    var artist: String?
+    var app: String?
+    var playing: Bool?
+}
+
+struct Disk: Decodable, Hashable {
+    var name: String
+    var used: Double
+    var total: Double
+}
+
+struct Battery: Decodable, Equatable {
+    var pct: Double
+    var charging: Bool?
+    var mins: Double?
+}
+
+struct Proc: Decodable, Hashable {
+    var name: String
+    var mem: Double
+}
+
+struct Stats: Decodable {
+    var cpu: Double
+    var cores: Int?
+    var ramUsed: Double
+    var ramTotal: Double
+    var temp: Double?
+    var disks: [Disk]?
+    var battery: Battery?
+    var up: Double?
+    var down: Double?
+    var uptime: Double?
+    var procs: Int?
+    var top: [Proc]?
+
+    var ramFrac: Double { ramTotal > 0 ? ramUsed / ramTotal : 0 }
+}
+
+struct Sample: Identifiable {
+    let id = UUID()
+    let date: Date
+    let cpu: Double
+    let ram: Double
+    let temp: Double?
+    let up: Double
+    let down: Double
+}
+
+struct WinItem: Identifiable {
+    let id: String
+    let title: String
+    let app: String
+    let icon: UIImage?
+}
+
+// MARK: - Formatting
+
+enum Fmt {
+    static func bytes(_ b: Double) -> String {
+        ByteCountFormatter.string(fromByteCount: Int64(b), countStyle: .memory)
+    }
+
+    static func rate(_ b: Double) -> String {
+        ByteCountFormatter.string(fromByteCount: Int64(b), countStyle: .binary) + "/s"
+    }
+
+    static func uptime(_ s: Double) -> String {
+        let t = Int(s)
+        let d = t / 86400, h = (t % 86400) / 3600, m = (t % 3600) / 60
+        if d > 0 { return "\(d)d \(h)h" }
+        if h > 0 { return "\(h)h \(m)m" }
+        return "\(m)m"
+    }
+
+    static func ago(_ date: Date?) -> String {
+        guard let date else { return "never" }
+        if Date().timeIntervalSince(date) < 60 { return "just now" }
+        let f = RelativeDateTimeFormatter()
+        f.unitsStyle = .short
+        return f.localizedString(for: date, relativeTo: Date())
+    }
+
+    static func day(_ date: Date = Date()) -> String {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd"
+        return f.string(from: date)
+    }
+
+    static func stamp(_ date: Date) -> String {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        return f.string(from: date)
+    }
+}

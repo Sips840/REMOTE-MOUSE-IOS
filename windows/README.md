@@ -1,0 +1,140 @@
+# RemotePad agent (Windows)
+
+The laptop side of RemotePad. A .NET 8 console app that listens on TCP 50505, advertises itself over mDNS
+(`_remotepad._tcp`) and turns messages from the phone into mouse, keyboard, media, clipboard, power and app launch
+actions. The wire protocol is in [../PROTOCOL.md](../PROTOCOL.md).
+
+## Build
+
+Needs the .NET 8 SDK (Windows, or the official Microsoft SDK on Linux/macOS; distro packaged SDKs on Linux usually
+lack the WindowsDesktop pieces and fail with `Microsoft.NET.Sdk.WindowsDesktop.targets was not found`).
+
+```
+cd windows/RemotePad.Agent
+dotnet build
+dotnet publish -c Release -r win-x64 --self-contained false -o publish
+```
+
+`publish\RemotePad.Agent.exe` needs the .NET 8 Desktop Runtime on the laptop. For a single folder that runs without
+it, use `--self-contained true` instead (bigger).
+
+## Run
+
+```
+publish\RemotePad.Agent.exe
+```
+
+The console shows the addresses and port to type into the phone if discovery doesn't work. The first time a phone
+connects, a 6 digit PIN appears in a box; type it on the phone. After that the phone keeps a token and reconnects
+without a PIN.
+
+Flags:
+
+| flag | what it does |
+|---|---|
+| `--port <n>` | listen on another port. Saved to `config.json`, so later runs use it too |
+| `--forget-all` | forget every paired phone, then keep running (phones have to pair again) |
+| `--startup on` | start the agent when you log in (HKCU Run key, value `RemotePad`), then exit |
+| `--startup off` | remove that again, then exit |
+
+Ctrl+C quits; the connected phone gets a `bye` first.
+
+## Firewall
+
+On first run Windows asks whether to allow RemotePad.Agent on networks. Allow **Private**. If you missed the prompt or
+the phone can't connect:
+
+- Make sure the Wi-Fi network is set to Private (Settings, Network, your Wi-Fi, Network profile type).
+- Windows Defender Firewall, Allow an app through firewall, tick RemotePad.Agent for Private.
+- Or from an admin terminal:
+  ```
+  netsh advfirewall firewall add rule name="RemotePad" dir=in action=allow protocol=TCP localport=50505 profile=private
+  netsh advfirewall firewall add rule name="RemotePad mDNS" dir=in action=allow protocol=UDP localport=5353 profile=private
+  ```
+
+The agent prints a reminder if nobody has connected within 60 seconds.
+
+## Admin and UIPI
+
+Windows blocks input from a normal process into elevated windows (Task Manager, installers, admin terminals, some
+games' launchers). If the cursor stops responding over one of those, that's UIPI, not a bug. Run the agent as
+administrator if you need to control them. The console mentions this on start when it isn't elevated.
+
+## Temperature
+
+The Status screen temperature comes from the ACPI thermal zone (`Win32_PerfFormattedData_Counters_ThermalZoneInformation`,
+falling back to `MSAcpi_ThermalZoneTemperature`, which needs admin). Many laptops don't expose a real CPU sensor
+there, or report a fixed board temperature. When neither works the agent sends `null` and the app shows "n/a"; it
+stops asking WMI after the first failure until the agent restarts.
+
+## Data locations
+
+All in `%APPDATA%\RemotePad\`:
+
+| file | contents |
+|---|---|
+| `config.json` | port, machine id, paired devices (name, SHA-256 of the token, paired/last seen), `hiddenApps` |
+| `apps-cache.json` | last app catalog from `Get-StartApps`, refreshed when older than 10 minutes |
+| `logs\remotepad-YYYY-MM-DD.log` | one log per day, files older than 7 days are deleted on start |
+
+`hiddenApps` takes app ids or names; those apps are left out of the list sent to the phone and can't be launched.
+Delete `config.json` to reset everything (the machine id changes too, so phones treat it as a new laptop).
+
+## Testing by hand with ncat
+
+`ncat` comes with Nmap. Each line you type is one message.
+
+```
+ncat 192.168.1.20 50505
+{"t":"hello","name":"ncat","v":2}
+```
+
+The agent answers with `welcome ... "paired":false` and shows a PIN on its console. Then:
+
+```
+{"t":"pair","pin":"123456"}
+```
+
+You get `{"t":"pair.ok","token":"..."}`. From now on this connection is paired:
+
+```
+{"t":"move","dx":40,"dy":0}
+{"t":"click","b":"left","n":1}
+{"t":"scroll","dx":0,"dy":-2.5}
+{"t":"text","s":"hello from ncat\n"}
+{"t":"key","k":"tab","mods":["alt"]}
+{"t":"info.get","rid":"1"}
+{"t":"apps.list","rid":"2"}
+{"t":"apps.launch","id":"not-a-real-app","rid":"3"}
+{"t":"sub","topics":["stats","media"]}
+{"t":"ping"}
+```
+
+Next time, reconnect with the token instead of a PIN:
+
+```
+{"t":"hello","name":"ncat","token":"<token from pair.ok>","v":2}
+```
+
+The agent closes idle connections (no message for 30 s once paired), so send a `ping` now and then while poking at it.
+
+## Troubleshooting
+
+- **Phone doesn't find the laptop**: mDNS is often blocked by the firewall or by guest / "client isolation" Wi-Fi.
+  Use the manual IP printed on the console. If the console says mDNS advertising failed, manual IP still works.
+- **Can't connect with the manual IP either**: firewall (see above), wrong network profile, or the phone is on a
+  different network (guest Wi-Fi, mobile data, VPN).
+- **"Port 50505 is already in use"**: another agent is running (look for RemotePad.Agent in Task Manager) or pick another port
+  with `--port`.
+- **Cursor feels too fast or uneven**: Windows applies its own pointer speed and "Enhance pointer precision" on top
+  of the phone's acceleration. Turn that off in Mouse settings, Additional mouse settings, Pointer Options.
+- **Input works except in some windows**: UIPI, see above.
+- **Volume knob doesn't move / says no audio device**: no default playback device, or it was just unplugged. Pick
+  one in Sound settings.
+- **Brightness says not supported**: external monitors and most desktops don't expose brightness to Windows.
+- **Now playing is empty**: the app has to publish media controls to Windows (Spotify, browsers, Media Player do).
+- **Apps list is empty or stale**: send `apps.list` with `"force":true`. It runs
+  `powershell Get-StartApps`, which can be slow the first time.
+- **Hibernate fails**: hibernation is off; enable it with `powercfg /hibernate on` from an admin terminal.
+- **Paired phone lost or want to start over**: run once with `--forget-all`.
+- Logs are in `%APPDATA%\RemotePad\logs\`.

@@ -1,0 +1,617 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace RemotePad;
+
+// Thrown for anything the user should see as an `err` message.
+class UserError : Exception
+{
+    public UserError(string msg) : base(msg) { }
+}
+
+class Session
+{
+    public const int MaxLine = 1024 * 1024;
+    const int MaxPins = 3;
+    const long PairedIdleMs = 30_000;    // phone pings every 5s
+    const long UnpairedIdleMs = 300_000; // leave time to type the PIN
+
+    public static readonly JsonSerializerOptions JsonOpts = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    // Handled in order on the read loop; everything else runs on the thread pool so a slow
+    // app list or WMI query doesn't stall the cursor.
+    static readonly HashSet<string> inline = new()
+    {
+        "hello", "pair", "ping", "move", "click", "button", "scroll", "zoom", "text", "key", "keystate",
+        "media", "vol.set", "vol.mute", "sub",
+    };
+
+    // High rate messages: errors from these are throttled so a blocked SendInput doesn't flood the phone.
+    static readonly HashSet<string> hot = new() { "move", "scroll", "zoom" };
+
+    static readonly JsonObject NoReply = new();
+
+    static readonly Dictionary<string, ushort> mediaKeys = new()
+    {
+        ["play_pause"] = 0xB3, ["next"] = 0xB0, ["prev"] = 0xB1, ["stop"] = 0xB2,
+        ["vol_up"] = 0xAF, ["vol_down"] = 0xAE, ["mute"] = 0xAD,
+    };
+
+    readonly TcpClient client;
+    readonly NetworkStream stream;
+    readonly Server server;
+    readonly string peer;
+    readonly object sendLock = new();
+    readonly Input input = new();
+    readonly CancellationTokenSource cts = new();
+    readonly HashSet<string> subs = new();
+
+    volatile bool paired, closed;
+    string name = "Unknown device";
+    string? pin;
+    int wrongPins;
+    long lastRecv = Environment.TickCount64;
+    long lastHotErr;
+    string? lastMedia;
+    uint lastClipSeq;
+
+    public string Name => name;
+
+    public Session(TcpClient client, Server server)
+    {
+        this.client = client;
+        this.server = server;
+        client.NoDelay = true;
+        client.SendTimeout = 5000;
+        client.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
+        stream = client.GetStream();
+        peer = client.Client.RemoteEndPoint is IPEndPoint ep
+            ? (ep.Address.IsIPv4MappedToIPv6 ? ep.Address.MapToIPv4() : ep.Address).ToString()
+            : "unknown";
+    }
+
+    public async Task Run()
+    {
+        Log.Say($"Connection from {peer}");
+        var ticker = Loop();
+        try
+        {
+            await ReadLines();
+        }
+        catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException or OperationCanceledException)
+        {
+            Log.Debug($"{peer} read ended: {ex.Message}");
+        }
+        finally
+        {
+            Close();
+            try
+            {
+                input.ReleaseAll();
+            }
+            catch (UserError ex)
+            {
+                Log.Warn($"Couldn't release held keys: {ex.Message}");
+            }
+            server.Gone(this);
+            await ticker;
+            client.Dispose();
+            Log.Say(paired ? $"{name} disconnected" : $"{peer} disconnected");
+        }
+    }
+
+    async Task ReadLines()
+    {
+        var buf = new byte[64 * 1024];
+        var line = new MemoryStream();
+        while (true)
+        {
+            int n = await stream.ReadAsync(buf, cts.Token);
+            if (n == 0) return;
+            lastRecv = Environment.TickCount64;
+            int start = 0;
+            for (int i = 0; i < n; i++)
+            {
+                if (buf[i] != (byte)'\n') continue;
+                line.Write(buf, start, i - start);
+                start = i + 1;
+                if (line.Length > MaxLine) break;
+                var text = Encoding.UTF8.GetString(line.GetBuffer(), 0, (int)line.Length).TrimEnd('\r');
+                line.SetLength(0);
+                if (text.Length > 0) await Dispatch(text);
+                if (closed) return;
+            }
+            if (start < n) line.Write(buf, start, n - start);
+            if (line.Length > MaxLine)
+            {
+                Log.Warn($"{peer} sent a line over 1 MB, dropping the connection");
+                return;
+            }
+        }
+    }
+
+    async Task Dispatch(string text)
+    {
+        JsonObject? msg = null;
+        try
+        {
+            msg = JsonNode.Parse(text) as JsonObject;
+        }
+        catch (JsonException ex)
+        {
+            Log.Warn($"Bad JSON from {peer}: {ex.Message}");
+        }
+        if (msg == null)
+        {
+            Send(Err(null, "Bad message, expected a JSON object"));
+            return;
+        }
+
+        var rid = msg["rid"]?.DeepClone();
+        var t = msg["t"] is JsonValue tv && tv.TryGetValue<string>(out var ts) ? ts : null;
+        if (t == null)
+        {
+            Send(Err(rid, "Message has no type"));
+            return;
+        }
+        if (!paired && t is not ("hello" or "pair" or "ping"))
+        {
+            Send(Err(rid, "not paired"));
+            return;
+        }
+
+        if (inline.Contains(t)) await Handle(t, msg, rid);
+        else _ = Task.Run(() => Handle(t, msg, rid));
+    }
+
+    async Task Handle(string t, JsonObject msg, JsonNode? rid)
+    {
+        try
+        {
+            var reply = await Exec(t, msg);
+            if (reply == NoReply) return;
+            if (reply != null)
+            {
+                if (rid != null) reply["ref"] = rid;
+                Send(reply);
+            }
+            else if (rid != null)
+            {
+                Send(new JsonObject { ["t"] = "ok", ["ref"] = rid });
+            }
+        }
+        catch (UserError ex)
+        {
+            if (hot.Contains(t) && rid == null)
+            {
+                var now = Environment.TickCount64;
+                if (now - lastHotErr < 5000) return;
+                lastHotErr = now;
+            }
+            Log.Warn($"{t}: {ex.Message}");
+            Send(Err(rid, ex.Message));
+        }
+        catch (Exception ex)
+        {
+            // Bugs or Windows weirdness: log the whole thing, keep the session alive.
+            Log.Error($"{t} failed: {ex}");
+            Send(Err(rid, $"Something went wrong on the laptop: {ex.Message}"));
+        }
+    }
+
+    async Task<JsonObject?> Exec(string t, JsonObject m)
+    {
+        switch (t)
+        {
+            case "hello": return Hello(m);
+            case "pair": return Pair(m);
+            case "ping": return new JsonObject { ["t"] = "pong" };
+
+            case "move":
+                input.Move(Num(m, "dx"), Num(m, "dy"));
+                return null;
+            case "click":
+                input.Click(OptStr(m, "b") ?? "left", (int)Num(m, "n", 1));
+                return null;
+            case "button":
+                input.Button(Str(m, "b"), Down(m));
+                return null;
+            case "scroll":
+                input.Scroll(Num(m, "dx", 0), Num(m, "dy", 0));
+                return null;
+            case "zoom":
+                input.Zoom(Num(m, "d"));
+                return null;
+            case "text":
+                input.Text(Str(m, "s"));
+                return null;
+            case "key":
+                input.Tap(Str(m, "k"), Mods(m));
+                return null;
+            case "keystate":
+                input.KeyState(Str(m, "k"), Down(m));
+                return null;
+
+            case "media":
+                var a = Str(m, "a");
+                if (!mediaKeys.TryGetValue(a, out var vk)) throw new UserError($"Unknown media action '{a}'");
+                Input.TapVk(vk);
+                PushMediaSoon();
+                return null;
+            case "vol.set":
+                Audio.SetVolume(Num(m, "v"));
+                PushMediaSoon();
+                return null;
+            case "vol.mute":
+                Audio.SetMute(Bool(m, "on"));
+                PushMediaSoon();
+                return null;
+            case "bright.set":
+                var level = (int)Math.Round(Num(m, "v"));
+                Display.SetBrightness(level);
+                return Ok($"Brightness {Math.Clamp(level, 0, 100)}%");
+
+            case "info.get": return await Info();
+            case "sub":
+                Subscribe(m);
+                return null;
+
+            case "apps.list":
+                var cat = await Apps.Get(Bool(m, "force", false));
+                var items = new JsonArray();
+                foreach (var app in cat.Items) items.Add(new JsonObject { ["id"] = app.Id, ["name"] = app.Name });
+                return new JsonObject { ["t"] = "apps", ["items"] = items, ["updated"] = cat.Updated.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ") };
+            case "apps.launch":
+                var launched = await Apps.Launch(Str(m, "id"));
+                Log.Say($"Launching {launched.Name}", ConsoleColor.Cyan);
+                return Ok($"Opening {launched.Name}");
+
+            case "win.list": return new JsonObject { ["t"] = "windows", ["items"] = WinList.List() };
+            case "win.focus":
+                var focused = WinList.Focus(Str(m, "id"));
+                Log.Info($"Focused \"{focused}\"");
+                return Ok();
+            case "win.close":
+                var closedTitle = WinList.Close(Str(m, "id"));
+                Log.Info($"Asked \"{closedTitle}\" to close");
+                return Ok();
+
+            case "url.open":
+                var url = OpenUrl(Str(m, "u"));
+                Log.Say($"Opening {url}", ConsoleColor.Cyan);
+                return Ok();
+
+            case "clip.set":
+                var s = Str(m, "s");
+                Clip.Set(s);
+                if (Bool(m, "paste", false))
+                {
+                    await Task.Delay(50); // give the target app a moment to see the new clipboard
+                    Input.Paste();
+                }
+                Log.Info($"Clipboard set ({s.Length} chars)");
+                return Ok();
+            case "clip.get":
+                return new JsonObject { ["t"] = "clip", ["s"] = Clip.Cap(Clip.Get() ?? "") };
+
+            case "power":
+                var action = Str(m, "a");
+                var delay = Num(m, "delay", 0);
+                if (delay is < 0 or > 600) throw new UserError("Delay must be between 0 and 600 seconds");
+                return Ok(Power.Run(action, (int)delay));
+
+            default:
+                throw new UserError($"Unknown message type '{t}'");
+        }
+    }
+
+    JsonObject Hello(JsonObject m)
+    {
+        var given = OptStr(m, "name");
+        if (!string.IsNullOrWhiteSpace(given)) name = given.Trim();
+        if (m["v"] is JsonValue vv && vv.TryGetValue<double>(out var v) && v != 2)
+            Log.Warn($"{name} speaks protocol v{v}, this agent speaks v2");
+
+        if (!paired && OptStr(m, "token") is string token && Config.FindByToken(token) is Device d)
+        {
+            paired = true;
+            pin = null;
+            Config.Touch(d, name);
+            server.Promote(this);
+            Log.Say($"{name} connected from {peer}", ConsoleColor.Green);
+        }
+        else if (!paired)
+        {
+            pin = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
+            wrongPins = 0;
+            ShowPin();
+        }
+        return Welcome();
+    }
+
+    JsonObject Welcome() => new()
+    {
+        ["t"] = "welcome",
+        ["host"] = Environment.MachineName,
+        ["id"] = Config.Current.MachineId,
+        ["os"] = SysInfo.OsName,
+        ["user"] = Environment.UserName,
+        ["paired"] = paired,
+        ["v"] = 2,
+    };
+
+    void ShowPin()
+    {
+        var line = $"|   PIN for {name}:  {pin}   |";
+        var bar = "+" + new string('-', line.Length - 2) + "+";
+        Log.Raw("");
+        Log.Raw("  " + bar, ConsoleColor.Yellow);
+        Log.Raw("  " + line, ConsoleColor.Yellow);
+        Log.Raw("  " + bar, ConsoleColor.Yellow);
+        Log.Raw("");
+        Log.Info($"Pairing requested by {name} ({peer}), PIN shown on the console");
+    }
+
+    JsonObject Pair(JsonObject m)
+    {
+        if (paired) return Ok("Already paired");
+        if (pin == null) throw new UserError("Send hello before pairing");
+
+        var given = m["pin"] switch
+        {
+            JsonValue v when v.TryGetValue<string>(out var s) => s.Trim(),
+            JsonValue v => v.ToJsonString(),
+            _ => throw new UserError("'pin' is missing"),
+        };
+        if (CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(given), Encoding.ASCII.GetBytes(pin)))
+        {
+            var token = Config.AddDevice(name);
+            paired = true;
+            pin = null;
+            server.Promote(this);
+            Log.Say($"Paired with {name} ({peer})", ConsoleColor.Green);
+            return new JsonObject { ["t"] = "pair.ok", ["token"] = token };
+        }
+
+        wrongPins++;
+        var left = Math.Max(0, MaxPins - wrongPins);
+        Log.Warn($"Wrong PIN from {name} ({peer}), {left} attempt(s) left");
+        var fail = new JsonObject { ["t"] = "pair.fail", ["msg"] = left > 0 ? "Wrong PIN" : "Wrong PIN, too many attempts", ["left"] = left };
+        if (left > 0) return fail;
+
+        if (m["rid"] is JsonNode rid) fail["ref"] = rid.DeepClone();
+        Send(fail);
+        Kick("Too many wrong PINs");
+        return NoReply;
+    }
+
+    void Subscribe(JsonObject m)
+    {
+        if (m["topics"] is not JsonArray arr) throw new UserError("'topics' must be an array");
+        var topics = new HashSet<string>();
+        foreach (var node in arr)
+        {
+            if (node is JsonValue v && v.TryGetValue<string>(out var topic) && topic is "stats" or "media" or "clip")
+                topics.Add(topic);
+        }
+        lock (subs)
+        {
+            // Fresh media subscribers get the current state on the next poll; clip only pushes future changes.
+            if (topics.Contains("media") && !subs.Contains("media")) lastMedia = null;
+            if (topics.Contains("clip") && !subs.Contains("clip")) lastClipSeq = Clip.Seq;
+            subs.Clear();
+            subs.UnionWith(topics);
+        }
+        Log.Info($"{name} subscribed to [{string.Join(", ", topics)}]");
+    }
+
+    async Task<JsonObject> Info()
+    {
+        var (device, volume, muted) = Audio.State();
+        var np = await Audio.Playing();
+        return new JsonObject
+        {
+            ["t"] = "info",
+            ["host"] = Environment.MachineName,
+            ["os"] = SysInfo.OsName,
+            ["user"] = Environment.UserName,
+            ["cpu"] = SysInfo.CpuName,
+            ["cores"] = SysInfo.Cores,
+            ["ram"] = SysInfo.RamTotal,
+            ["audio"] = new JsonObject { ["device"] = device, ["volume"] = volume, ["muted"] = muted, ["outputs"] = Audio.Outputs() },
+            ["monitors"] = Display.Monitors(),
+            ["brightness"] = Display.Brightness(),
+            ["media"] = np == null ? null : new JsonObject
+            {
+                ["title"] = np.Title,
+                ["artist"] = np.Artist,
+                ["app"] = np.App,
+                ["playing"] = np.Playing,
+            },
+        };
+    }
+
+    static string OpenUrl(string u)
+    {
+        if (!Uri.TryCreate(u.Trim(), UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+            throw new UserError("Only http and https links can be opened");
+        using var _ = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
+        return uri.AbsoluteUri;
+    }
+
+    void PushMediaSoon()
+    {
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(150); // let Windows apply the change before reading it back
+            try
+            {
+                var media = await Audio.Media();
+                lastMedia = media.ToJsonString();
+                Send(media);
+            }
+            catch (Exception ex)
+            {
+                Log.Warn($"Media push failed: {ex.Message}");
+            }
+        });
+    }
+
+    async Task Loop()
+    {
+        long lastStats = 0, lastMediaPoll = 0, lastClipPoll = 0;
+        while (!closed)
+        {
+            try
+            {
+                await Task.Delay(250, cts.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            var now = Environment.TickCount64;
+            if (now - lastRecv > (paired ? PairedIdleMs : UnpairedIdleMs))
+            {
+                Log.Say($"{(paired ? name : peer)} went quiet, closing the connection");
+                Close();
+                return;
+            }
+            if (!paired) continue;
+
+            bool stats, media, clip;
+            lock (subs)
+            {
+                stats = subs.Contains("stats");
+                media = subs.Contains("media");
+                clip = subs.Contains("clip");
+            }
+
+            // Push failures are logged and retried on the next tick; they never end the session.
+            try
+            {
+                if (stats && now - lastStats >= 1500)
+                {
+                    lastStats = now;
+                    Send(SysInfo.Stats());
+                }
+                if (media && now - lastMediaPoll >= 1000)
+                {
+                    lastMediaPoll = now;
+                    var msg = await Audio.Media();
+                    var json = msg.ToJsonString();
+                    if (json != lastMedia)
+                    {
+                        lastMedia = json;
+                        Send(msg);
+                    }
+                }
+                if (clip && now - lastClipPoll >= 1000)
+                {
+                    lastClipPoll = now;
+                    var seq = Clip.Seq;
+                    if (seq != lastClipSeq)
+                    {
+                        lastClipSeq = seq;
+                        var s = Clip.Get();
+                        if (s != null && !Clip.IsOwn(seq, s)) Send(new JsonObject { ["t"] = "clip", ["s"] = Clip.Cap(s) });
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Warn($"Push to {name} failed: {ex.Message}");
+            }
+        }
+    }
+
+    public void Send(JsonObject o)
+    {
+        var bytes = Encoding.UTF8.GetBytes(o.ToJsonString(JsonOpts) + "\n");
+        lock (sendLock)
+        {
+            if (closed) return;
+            try
+            {
+                stream.Write(bytes);
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or SocketException)
+            {
+                Log.Debug($"Send to {peer} failed: {ex.Message}");
+                Close();
+            }
+        }
+    }
+
+    public void Kick(string msg)
+    {
+        Send(new JsonObject { ["t"] = "bye", ["msg"] = msg });
+        Log.Info($"Closing {(paired ? name : peer)}: {msg}");
+        Close();
+    }
+
+    void Close()
+    {
+        lock (sendLock)
+        {
+            if (closed) return;
+            closed = true;
+        }
+        cts.Cancel();
+        client.Close();
+    }
+
+    static JsonObject Ok(string? msg = null)
+    {
+        var o = new JsonObject { ["t"] = "ok" };
+        if (msg != null) o["msg"] = msg;
+        return o;
+    }
+
+    static JsonObject Err(JsonNode? rid, string msg)
+    {
+        var o = new JsonObject { ["t"] = "err", ["msg"] = msg };
+        if (rid != null) o["ref"] = rid.DeepClone();
+        return o;
+    }
+
+    static string Str(JsonObject m, string k) =>
+        m[k] is JsonValue v && v.TryGetValue<string>(out var s) ? s : throw new UserError($"'{k}' is missing or not a string");
+
+    static string? OptStr(JsonObject m, string k) =>
+        m[k] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+
+    static double Num(JsonObject m, string k, double? def = null)
+    {
+        if (m[k] is JsonValue v && v.TryGetValue<double>(out var d) && double.IsFinite(d)) return d;
+        if (m[k] == null && def is double fallback) return fallback;
+        throw new UserError($"'{k}' is missing or not a number");
+    }
+
+    static bool Bool(JsonObject m, string k, bool? def = null)
+    {
+        if (m[k] is JsonValue v && v.TryGetValue<bool>(out var b)) return b;
+        if (m[k] == null && def is bool fallback) return fallback;
+        throw new UserError($"'{k}' is missing or not true/false");
+    }
+
+    static bool Down(JsonObject m) => Str(m, "state") switch
+    {
+        "down" => true,
+        "up" => false,
+        var s => throw new UserError($"state must be down or up, not '{s}'"),
+    };
+
+    static IEnumerable<string> Mods(JsonObject m)
+    {
+        if (m["mods"] is null) return Array.Empty<string>();
+        if (m["mods"] is not JsonArray arr) throw new UserError("'mods' must be an array");
+        return arr.Select(n => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : throw new UserError("mods must be strings")).ToList();
+    }
+}

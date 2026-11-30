@@ -1,0 +1,130 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+
+namespace RemotePad;
+
+class Device
+{
+    public string Name { get; set; } = "";
+    public string TokenHash { get; set; } = "";
+    public DateTime PairedAt { get; set; }
+    public DateTime LastSeen { get; set; }
+}
+
+class Config
+{
+    public const int DefaultPort = 50505;
+
+    public int Port { get; set; } = DefaultPort;
+    public string MachineId { get; set; } = "";
+    public List<Device> Devices { get; set; } = new();
+    public List<string> HiddenApps { get; set; } = new();
+
+    public static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RemotePad");
+    static string FilePath => Path.Combine(Dir, "config.json");
+
+    public static readonly JsonSerializerOptions Json = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        WriteIndented = true,
+    };
+
+    public static Config Current { get; private set; } = new();
+    static readonly object gate = new();
+
+    public static void Load()
+    {
+        Directory.CreateDirectory(Dir);
+        Config? cfg = null;
+        if (File.Exists(FilePath))
+        {
+            try
+            {
+                cfg = JsonSerializer.Deserialize<Config>(File.ReadAllText(FilePath), Json);
+            }
+            catch (JsonException ex)
+            {
+                var bad = FilePath + ".bad";
+                File.Copy(FilePath, bad, overwrite: true);
+                Log.Warn($"config.json was unreadable ({ex.Message}), saved a copy as {bad} and started fresh");
+            }
+        }
+        cfg ??= new Config();
+        cfg.Devices ??= new();
+        cfg.HiddenApps ??= new();
+        if (cfg.Port is < 1 or > 65535) cfg.Port = DefaultPort;
+        Current = cfg;
+        if (string.IsNullOrEmpty(cfg.MachineId))
+        {
+            cfg.MachineId = Guid.NewGuid().ToString();
+            Save();
+        }
+    }
+
+    public static void Save()
+    {
+        lock (gate)
+        {
+            var tmp = FilePath + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(Current, Json));
+            File.Move(tmp, FilePath, overwrite: true);
+        }
+    }
+
+    public static string Hash(string token) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token))).ToLowerInvariant();
+
+    // Checks every stored hash without bailing early so timing doesn't leak which one matched.
+    public static Device? FindByToken(string token)
+    {
+        var hash = Encoding.ASCII.GetBytes(Hash(token));
+        Device? hit = null;
+        lock (gate)
+        {
+            foreach (var d in Current.Devices)
+            {
+                if (CryptographicOperations.FixedTimeEquals(hash, Encoding.ASCII.GetBytes(d.TokenHash)))
+                    hit = d;
+            }
+        }
+        return hit;
+    }
+
+    public static string AddDevice(string name)
+    {
+        var token = Base64Url(RandomNumberGenerator.GetBytes(32));
+        var now = DateTime.UtcNow;
+        lock (gate)
+        {
+            Current.Devices.Add(new Device { Name = name, TokenHash = Hash(token), PairedAt = now, LastSeen = now });
+        }
+        Save();
+        return token;
+    }
+
+    public static void Touch(Device d, string name)
+    {
+        lock (gate)
+        {
+            d.LastSeen = DateTime.UtcNow;
+            if (!string.IsNullOrWhiteSpace(name)) d.Name = name;
+        }
+        Save();
+    }
+
+    public static int ForgetAll()
+    {
+        int n;
+        lock (gate)
+        {
+            n = Current.Devices.Count;
+            Current.Devices.Clear();
+        }
+        Save();
+        return n;
+    }
+
+    static string Base64Url(byte[] data) =>
+        Convert.ToBase64String(data).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+}
