@@ -4,13 +4,19 @@ import UIKit
 // MARK: - Sections
 
 enum Section: String, Codable, CaseIterable, Identifiable {
-    case trackpad, media, keyboard, keys, apps, windows, web, clipboard, files, power, status, playground, devices, settings
+    case trackpad, deck, media, mixer, keyboard, keys, apps, windows, web, clipboard, files, present, gamepad, voice, power, status, desk, playground, devices, settings
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .trackpad: return "Trackpad"
+        case .deck: return "Deck"
+        case .mixer: return "Mixer"
+        case .present: return "Present"
+        case .gamepad: return "Gamepad"
+        case .voice: return "Voice"
+        case .desk: return "Desk"
         case .media: return "Media"
         case .keyboard: return "Keyboard"
         case .keys: return "Keys"
@@ -30,6 +36,12 @@ enum Section: String, Codable, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .trackpad: return "cursorarrow.motionlines"
+        case .deck: return "square.grid.3x3.square"
+        case .mixer: return "slider.vertical.3"
+        case .present: return "rectangle.on.rectangle.angled"
+        case .gamepad: return "gamecontroller"
+        case .voice: return "waveform"
+        case .desk: return "clock"
         case .media: return "play.circle"
         case .keyboard: return "keyboard"
         case .keys: return "command"
@@ -49,6 +61,12 @@ enum Section: String, Codable, CaseIterable, Identifiable {
     var blurb: String {
         switch self {
         case .trackpad: return "Move, click, scroll, drag"
+        case .deck: return "Your buttons, scenes, macros"
+        case .mixer: return "Per app volume faders"
+        case .present: return "Slides, laser pointer, timer"
+        case .gamepad: return "Joystick and game keys"
+        case .voice: return "Say it, the laptop does it"
+        case .desk: return "Clock and now playing"
         case .media: return "Volume knob, playback, outputs"
         case .keyboard: return "Live typing and compose"
         case .keys: return "Fn, numpad, shortcuts"
@@ -65,7 +83,8 @@ enum Section: String, Codable, CaseIterable, Identifiable {
         }
     }
 
-    static let dock: [Section] = [.trackpad, .media, .keyboard, .keys, .apps, .windows, .web, .clipboard, .files, .power, .status, .playground]
+    static let dock: [Section] = [.trackpad, .deck, .media, .mixer, .keyboard, .keys, .apps, .windows, .web, .clipboard, .files,
+                                  .present, .gamepad, .voice, .power, .status, .desk, .playground]
 }
 
 // MARK: - Persisted models
@@ -173,6 +192,11 @@ struct Persisted: Codable {
     var draft = ""
     var toys = ToyScores()
     var transfers: [TransferRecord] = []
+    // Deck, macros, snippets and gamepad types live in Core/DeckModels.swift.
+    var decks: [Deck] = []
+    var macros: [Macro] = []
+    var snippets: [Snippet] = []
+    var gamepad = GamepadConfig()
     // Only used when the Keychain refuses to store (seen in some sideload setups).
     var tokenFallback: [String: String] = [:]
 
@@ -230,6 +254,10 @@ extension Persisted {
         draft = c.get(.draft, d.draft)
         toys = c.get(.toys, d.toys)
         transfers = c.get(.transfers, d.transfers)
+        decks = c.get(.decks, d.decks)
+        macros = c.get(.macros, d.macros)
+        snippets = c.get(.snippets, d.snippets)
+        gamepad = c.get(.gamepad, d.gamepad)
         tokenFallback = c.get(.tokenFallback, d.tokenFallback)
     }
 }

@@ -157,6 +157,12 @@ struct RootView: View {
     private func screen(_ s: Section) -> some View {
         switch s {
         case .trackpad: TrackpadScreen(openDevices: { go(.devices) })
+        case .deck: DeckScreen()
+        case .mixer: MixerScreen()
+        case .present: PresentScreen()
+        case .gamepad: GamepadScreen()
+        case .voice: VoiceScreen()
+        case .desk: DeskScreen()
         case .media: MediaScreen()
         case .keyboard: KeyboardScreen()
         case .keys: KeysScreen()

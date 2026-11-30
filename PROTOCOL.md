@@ -143,3 +143,39 @@ Download (laptop to iPad), either a browsed file or an offer:
 
 Errors at any point: `{"t":"err","msg":"..."}\n`, then the agent closes the socket. Paths containing `..`, drive letters
 or anything that resolves outside the root are refused. The agent closes data connections idle for 30 s.
+
+## Extras (v2.2)
+
+New sub topics for `sub`: `mix` (app mixer levels) and `alerts`. The iPad always subscribes to `alerts`.
+
+iPad to agent:
+
+| t | fields | notes |
+|---|---|---|
+| `mix.list` | | reply `mix` |
+| `mix.set` | `id`, `v` (0...1) | app session volume; `id` from `mix` (`"master"` = the device volume) |
+| `mix.mute` | `id`, `on` | |
+| `media.seek` | `pos` (seconds) | current media session; `err` if the app doesn't support seeking |
+| `audio.set` | `id` | make an output device the Windows default (all roles); `id` from `info.audio.devices` |
+| `laser` | `on`, `x?`, `y?` (0...1 of the primary screen), `color?` (`#RRGGBB`) | shows/moves a red dot overlay that ignores clicks; `on:false` hides it. The iPad sends at most ~60/s |
+| `cursor.find` | | animated rings around the mouse cursor for ~1.2s |
+| `screen.shot` | `monitor?` (index, default all screens) | captures a PNG and replies `ok`; the file then arrives as a normal `file.offer` |
+| `blank` | `on` | presentation helper: a full screen black topmost window (`on:false` removes it); Esc on the laptop also removes it |
+
+Agent to iPad:
+
+| t | fields | notes |
+|---|---|---|
+| `mix` | `items: [{id, name, vol, muted, peak, app?, icon?}]` | reply to `mix.list`; also pushed every 1s while subscribed (sessions come and go). `icon` = base64 32 px PNG of the app, only when `mix.list` asked |
+| `mix.levels` | `levels: {id: peak}` | pushed every 100 ms while subscribed to `mix`; peak 0...1 |
+| `alert` | `kind`, `msg` | `battery` (below 20% and unplugged, once per drop), `hot` (temp above 90 C, at most every 10 min), `download` (a new finished file in the user's Downloads folder, ignoring `.tmp`, `.crdownload`, `.part`, `.partial` and files under `Downloads\RemotePad`) |
+
+Field additions:
+
+- `media` (push) and `info.media` gain `pos`, `dur` (seconds, optional), `art` (base64 JPEG up to 300 px, optional) and `artId` (string that changes when the art changes). `art` is only included when `artId` changed since the last message sent to that session.
+- `info.audio` gains `devices: [{id, name, default}]`.
+
+Image clipboard (data connection):
+
+- Upload: `put` header with `"clip": true` (and any `name`). The agent loads the bytes as an image and puts it on the clipboard instead of saving a file; reply `put.ok` with `root`/`path` omitted.
+- Download: `get` header `{"t":"get","token":"...","clip":true}` returns the clipboard image as PNG (`get.ok name "clipboard.png"`), or `err` "The laptop clipboard has no image".
