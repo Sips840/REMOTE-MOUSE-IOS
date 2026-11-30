@@ -62,6 +62,9 @@ class Session
 
     public string Name => name;
 
+    // welcome / pair.ok has gone out, so pushes like file.offer may follow. Set by Offers.Attach.
+    public volatile bool Ready;
+
     public Session(TcpClient client, Server server)
     {
         this.client = client;
@@ -184,6 +187,8 @@ class Session
             {
                 Send(new JsonObject { ["t"] = "ok", ["ref"] = rid });
             }
+            // Just paired (token hello or pair.ok): waiting file offers go right after the reply.
+            if (paired && !Ready) Offers.Attach(this);
         }
         catch (UserError ex)
         {
@@ -298,6 +303,15 @@ class Session
                 return Ok();
             case "clip.get":
                 return new JsonObject { ["t"] = "clip", ["s"] = Clip.Cap(Clip.Get() ?? "") };
+
+            case "fs.roots": return new JsonObject { ["t"] = "fs.roots", ["items"] = Files.Roots() };
+            case "fs.list": return Files.List(Str(m, "root"), OptStr(m, "path") ?? "");
+            case "file.reveal":
+                Log.Info($"Showing {Files.Reveal(Str(m, "root"), Str(m, "path"))} in Explorer");
+                return Ok();
+            case "file.open":
+                Log.Say($"Opening {Files.Open(Str(m, "root"), Str(m, "path"))}", ConsoleColor.Cyan);
+                return Ok();
 
             case "power":
                 var action = Str(m, "a");
@@ -581,10 +595,10 @@ class Session
         return o;
     }
 
-    static string Str(JsonObject m, string k) =>
+    public static string Str(JsonObject m, string k) =>
         m[k] is JsonValue v && v.TryGetValue<string>(out var s) ? s : throw new UserError($"'{k}' is missing or not a string");
 
-    static string? OptStr(JsonObject m, string k) =>
+    public static string? OptStr(JsonObject m, string k) =>
         m[k] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
 
     static double Num(JsonObject m, string k, double? def = null)

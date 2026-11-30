@@ -14,7 +14,18 @@ class Server
 
     public Server(int port) => this.port = port;
 
-    public void Start()
+    public Session? Active
+    {
+        get
+        {
+            lock (gate) return active;
+        }
+    }
+
+    public void Start() => listener = Listen(port);
+
+    // Shared with the data server.
+    public static TcpListener Listen(int port)
     {
         try
         {
@@ -22,14 +33,14 @@ class Server
             var l = new TcpListener(IPAddress.IPv6Any, port);
             l.Server.DualMode = true;
             l.Start();
-            listener = l;
+            return l;
         }
         catch (SocketException ex) when (ex.SocketErrorCode != SocketError.AddressAlreadyInUse)
         {
-            Log.Debug($"IPv6 listen failed ({ex.Message}), using IPv4 only");
+            Log.Debug($"IPv6 listen on {port} failed ({ex.Message}), using IPv4 only");
             var l = new TcpListener(IPAddress.Any, port);
             l.Start();
-            listener = l;
+            return l;
         }
     }
 

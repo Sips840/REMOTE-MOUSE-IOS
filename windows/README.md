@@ -1,8 +1,8 @@
 # RemotePad agent (Windows)
 
-The laptop side of RemotePad. A .NET 8 console app that listens on TCP 50505, advertises itself over mDNS
-(`_remotepad._tcp`) and turns messages from the phone into mouse, keyboard, media, clipboard, power and app launch
-actions. The wire protocol is in [../PROTOCOL.md](../PROTOCOL.md).
+The laptop side of RemotePad. A .NET 8 console app that listens on TCP 50505 (and 50506 for file transfer),
+advertises itself over mDNS (`_remotepad._tcp`) and turns messages from the phone into mouse, keyboard, media,
+clipboard, power and app launch actions, and moves files both ways. The wire protocol is in [../PROTOCOL.md](../PROTOCOL.md).
 
 ## Build
 
@@ -32,23 +32,53 @@ Flags:
 
 | flag | what it does |
 |---|---|
-| `--port <n>` | listen on another port. Saved to `config.json`, so later runs use it too |
+| `--port <n>` | listen on another port. Saved to `config.json`, so later runs use it too. File transfer uses `<n> + 1` |
 | `--forget-all` | forget every paired phone, then keep running (phones have to pair again) |
 | `--startup on` | start the agent when you log in (HKCU Run key, value `RemotePad`), then exit |
 | `--startup off` | remove that again, then exit |
+| `--sendto on` | add RemotePad to Explorer's Send to menu (the default), then exit |
+| `--sendto off` | remove it from Send to and stop the agent from adding it back on start, then exit |
+| `--send <file> ...` | used by the Send to shortcut: hands the files to the running agent, which offers them to the phone |
 
 Ctrl+C quits; the connected phone gets a `bye` first.
+
+## File transfer
+
+The phone browses Desktop, Documents, Downloads, Pictures, Videos, Music and Received (`Downloads\RemotePad`),
+downloads files, opens them with their default app or shows them in Explorer, and uploads into Received. Control
+messages go over the normal connection; file bytes go over a separate TCP connection on port 50506 (control
+port + 1), authenticated with the same pairing token.
+
+- Uploads land in `%USERPROFILE%\Downloads\RemotePad`. Names are cleaned up (no folders, invalid characters or
+  reserved names like `CON`), an existing file is never overwritten (` (1)`, ` (2)`... instead), and the bytes go
+  to a `.part` file that is renamed when complete and deleted if the transfer breaks. The agent checks free disk
+  space first.
+- Paths from the phone are always relative to one of those folders; `..`, drive letters and anything resolving
+  outside the folder are refused. Hidden and system files are neither listed nor served.
+- Open refuses programs and scripts (`.exe`, `.bat`, `.ps1`, `.js`, `.msi`, `.lnk`, `.reg` and the like); Show in
+  folder still works for them.
+- Data connections idle for 30 s are closed.
+
+### Send to > RemotePad
+
+Every normal start makes sure `%APPDATA%\Microsoft\Windows\SendTo\RemotePad.lnk` exists and points at this exe
+with `--send`. In Explorer, right click files, Send to, RemotePad: a small console window says how many files went
+to the phone, and the phone gets a `file.offer` for each one. If no phone is connected the offers wait up to an hour
+and are sent as soon as one pairs or reconnects. Folders are skipped. The agent has to be running; `--send` never
+starts a second one, it talks to the running agent over the `RemotePad.Send` named pipe.
+
+`--sendto off` removes the shortcut and remembers that in `config.json`; `--sendto on` brings it back.
 
 ## Firewall
 
 On first run Windows asks whether to allow RemotePad.Agent on networks. Allow **Private**. If you missed the prompt or
-the phone can't connect:
+the phone can't connect or file transfer fails:
 
 - Make sure the Wi-Fi network is set to Private (Settings, Network, your Wi-Fi, Network profile type).
 - Windows Defender Firewall, Allow an app through firewall, tick RemotePad.Agent for Private.
 - Or from an admin terminal:
   ```
-  netsh advfirewall firewall add rule name="RemotePad" dir=in action=allow protocol=TCP localport=50505 profile=private
+  netsh advfirewall firewall add rule name="RemotePad" dir=in action=allow protocol=TCP localport=50505,50506 profile=private
   netsh advfirewall firewall add rule name="RemotePad mDNS" dir=in action=allow protocol=UDP localport=5353 profile=private
   ```
 
@@ -73,7 +103,7 @@ All in `%APPDATA%\RemotePad\`:
 
 | file | contents |
 |---|---|
-| `config.json` | port, machine id, paired devices (name, SHA-256 of the token, paired/last seen), `hiddenApps` |
+| `config.json` | port, machine id, paired devices (name, SHA-256 of the token, paired/last seen), `hiddenApps`, `sendTo` |
 | `apps-cache.json` | last app catalog from `Get-StartApps`, refreshed when older than 10 minutes |
 | `logs\remotepad-YYYY-MM-DD.log` | one log per day, files older than 7 days are deleted on start |
 
@@ -118,6 +148,22 @@ Next time, reconnect with the token instead of a PIN:
 
 The agent closes idle connections (no message for 30 s once paired), so send a `ping` now and then while poking at it.
 
+File transfer by hand: browse on the paired connection,
+
+```
+{"t":"fs.roots","rid":"4"}
+{"t":"fs.list","root":"desktop","path":"","rid":"5"}
+```
+
+then fetch from a second terminal on the data port (the file bytes follow the `get.ok` line):
+
+```
+ncat 192.168.1.20 50506
+{"t":"get","token":"<token>","root":"desktop","path":"notes.txt"}
+```
+
+Uploading needs the exact byte count in the header, so it's easier from a script than typed by hand.
+
 ## Troubleshooting
 
 - **Phone doesn't find the laptop**: mDNS is often blocked by the firewall or by guest / "client isolation" Wi-Fi.
@@ -126,6 +172,11 @@ The agent closes idle connections (no message for 30 s once paired), so send a `
   different network (guest Wi-Fi, mobile data, VPN).
 - **"Port 50505 is already in use"**: another agent is running (look for RemotePad.Agent in Task Manager) or pick another port
   with `--port`.
+- **Control works but files don't**: port 50506 is blocked by the firewall (see above), or the console said file
+  transfer is off because 50506 is taken by something else; `--port` moves both.
+- **Send to says RemotePad isn't running**: start the agent first; Send to only hands files to a running agent.
+- **No RemotePad in Send to**: check the console for "Couldn't add RemotePad to Explorer's Send to menu", run once
+  with `--sendto on`, and make sure you're running the published `RemotePad.Agent.exe` (not `dotnet run`).
 - **Cursor feels too fast or uneven**: Windows applies its own pointer speed and "Enhance pointer precision" on top
   of the phone's acceleration. Turn that off in Mouse settings, Additional mouse settings, Pointer Options.
 - **Input works except in some windows**: UIPI, see above.

@@ -20,6 +20,7 @@ class Config
     public string MachineId { get; set; } = "";
     public List<Device> Devices { get; set; } = new();
     public List<string> HiddenApps { get; set; } = new();
+    public bool SendTo { get; set; } = true;
 
     public static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RemotePad");
     static string FilePath => Path.Combine(Dir, "config.json");
@@ -53,7 +54,7 @@ class Config
         cfg ??= new Config();
         cfg.Devices ??= new();
         cfg.HiddenApps ??= new();
-        if (cfg.Port is < 1 or > 65535) cfg.Port = DefaultPort;
+        if (cfg.Port is < 1 or > 65534) cfg.Port = DefaultPort; // the data connection needs port + 1
         Current = cfg;
         if (string.IsNullOrEmpty(cfg.MachineId))
         {

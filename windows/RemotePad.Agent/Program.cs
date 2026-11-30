@@ -16,13 +16,19 @@ static class Program
     static async Task<int> Main(string[] args)
     {
         Console.OutputEncoding = Encoding.UTF8;
+        // Explorer's Send to: hand the files to the running agent and leave, no logging or listening here.
+        if (args.Length > 0 && args[0] == "--send")
+        {
+            Console.Title = "RemotePad";
+            return await SendTo.Client(args[1..]);
+        }
         Console.Title = "RemotePad Agent";
         Log.Init();
         Config.Load();
 
         bool forget = false;
         int? port = null;
-        string? startup = null;
+        string? startup = null, sendTo = null;
         for (int i = 0; i < args.Length; i++)
         {
             switch (args[i])
@@ -30,12 +36,15 @@ static class Program
                 case "--forget-all":
                     forget = true;
                     break;
-                case "--port" when i + 1 < args.Length && int.TryParse(args[i + 1], out var p) && p is > 0 and < 65536:
+                case "--port" when i + 1 < args.Length && int.TryParse(args[i + 1], out var p) && p is > 0 and < 65535:
                     port = p;
                     i++;
                     break;
                 case "--startup" when i + 1 < args.Length && args[i + 1] is "on" or "off":
                     startup = args[++i];
+                    break;
+                case "--sendto" when i + 1 < args.Length && args[i + 1] is "on" or "off":
+                    sendTo = args[++i];
                     break;
                 default:
                     Usage($"Don't understand '{args[i]}'");
@@ -46,6 +55,11 @@ static class Program
         if (startup != null)
         {
             SetStartup(startup == "on");
+            if (sendTo == null) return 0;
+        }
+        if (sendTo != null)
+        {
+            SendTo.Set(sendTo == "on");
             return 0;
         }
         if (forget)
@@ -76,8 +90,12 @@ static class Program
             return 1;
         }
 
-        PrintAddresses(Config.Current.Port);
+        var data = new DataServer(Config.Current.Port + 1);
+        var files = data.Start();
+
+        PrintAddresses(Config.Current.Port, files);
         Discovery.Start(Config.Current.Port);
+        if (Config.Current.SendTo) SendTo.Create();
         _ = Task.Run(async () =>
         {
             try
@@ -96,6 +114,8 @@ static class Program
             e.Cancel = true;
             stop.Cancel();
         };
+        _ = data.Run(stop.Token);
+        _ = SendTo.Serve(server, stop.Token);
 
         _ = Task.Run(async () =>
         {
@@ -103,13 +123,14 @@ static class Program
             if (!server.AnyClient && !stop.IsCancellationRequested)
             {
                 Log.Say("No phone has connected yet. If the app can't find or reach this laptop, Windows Firewall is", ConsoleColor.Yellow);
-                Log.Say($"the usual cause: allow RemotePad.Agent on Private networks, or allow TCP {Config.Current.Port} and UDP 5353.", ConsoleColor.Yellow);
+                Log.Say($"the usual cause: allow RemotePad.Agent on Private networks, or allow TCP {Config.Current.Port} and {Config.Current.Port + 1} and UDP 5353.", ConsoleColor.Yellow);
             }
         });
 
         await server.Run(stop.Token);
         Log.Say("Shutting down");
         server.Stop();
+        data.Stop();
         Discovery.Stop();
         return 0;
     }
@@ -117,7 +138,7 @@ static class Program
     static void Banner()
     {
         Log.Raw("");
-        Log.Raw("  RemotePad agent  (protocol v2)", ConsoleColor.Cyan);
+        Log.Raw("  RemotePad agent  (protocol v2.1)", ConsoleColor.Cyan);
         Log.Raw($"  {Environment.MachineName}, {SysInfo.OsName}, user {Environment.UserName}");
         Log.Raw($"  Data: {Config.Dir}");
         Log.Raw("");
@@ -130,9 +151,9 @@ static class Program
         Log.Info($"Started, {Config.Current.Devices.Count} paired device(s)");
     }
 
-    static void PrintAddresses(int port)
+    static void PrintAddresses(int port, bool files)
     {
-        Log.Raw($"  Listening on port {port}. Manual IP for the phone:", ConsoleColor.Green);
+        Log.Raw($"  Listening on port {port}{(files ? $" (file transfer on {port + 1})" : "")}. Manual IP for the phone:", ConsoleColor.Green);
         var any = false;
         foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
         {
@@ -178,9 +199,13 @@ static class Program
     {
         Console.WriteLine(problem);
         Console.WriteLine();
-        Console.WriteLine("Usage: RemotePad.Agent [--port <n>] [--forget-all] [--startup on|off]");
-        Console.WriteLine("  --port <n>         listen on another port (saved to config.json), default 50505");
+        Console.WriteLine("Usage: RemotePad.Agent [--port <n>] [--forget-all] [--startup on|off] [--sendto on|off]");
+        Console.WriteLine("       RemotePad.Agent --send <file> [<file> ...]");
+        Console.WriteLine("  --port <n>         listen on another port (saved to config.json), default 50505;");
+        Console.WriteLine("                     file transfer uses the next port up");
         Console.WriteLine("  --forget-all       forget every paired phone, then run");
         Console.WriteLine("  --startup on|off   start (or stop starting) the agent when you log in, then exit");
+        Console.WriteLine("  --sendto on|off    add or remove RemotePad in Explorer's Send to menu, then exit");
+        Console.WriteLine("  --send <files>     offer files to the connected phone through the running agent");
     }
 }
