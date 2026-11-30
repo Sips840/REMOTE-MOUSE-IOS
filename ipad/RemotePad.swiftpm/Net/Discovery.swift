@@ -49,6 +49,7 @@ final class Discovery: ObservableObject {
     }
 
     private func onState(_ st: NWBrowser.State) {
+        Trace.log("browser \(st)")
         switch st {
         case .failed(let err):
             problem = message(err)

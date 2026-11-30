@@ -17,7 +17,9 @@ final class Connection: ObservableObject {
         case fail(String)
     }
 
-    @Published private(set) var phase: Phase = .idle
+    @Published private(set) var phase: Phase = .idle {
+        didSet { if phase != oldValue { Trace.log("phase \(phase)") } }
+    }
     @Published private(set) var target: Laptop?
     @Published private(set) var lastError: String?
     @Published private(set) var hostName: String?

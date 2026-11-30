@@ -32,6 +32,7 @@ struct RootView: View {
 
                 ZStack {
                     screen(section)
+                        .onAppear { Trace.log("screen \(section.rawValue)") }
                         .id(section)
                         .transition(.asymmetric(
                             insertion: .offset(x: forward ? 40 : -40).combined(with: .opacity),
@@ -72,6 +73,11 @@ struct RootView: View {
                 .environmentObject(toasts)
         }
         .onAppear {
+            Trace.log("root appeared")
+            Task {
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                Trace.log("ready")
+            }
             Haptics.on = store.settings.haptics
             UIApplication.shared.isIdleTimerDisabled = store.settings.keepScreenOn
             conn.autoConnect()
