@@ -62,7 +62,7 @@ struct RootView: View {
             PairSheet()
                 .environment(\.pal, pal)
                 .environmentObject(conn)
-                .presentationDetents([.medium, .large])
+                .presentationDetents([.large])
                 .interactiveDismissDisabled(conn.pairBusy)
         }
         .sheet(item: $editing) { l in

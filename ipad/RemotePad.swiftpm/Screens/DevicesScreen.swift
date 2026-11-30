@@ -256,9 +256,9 @@ struct LaptopEditor: View {
     var body: some View {
         VStack(spacing: 16) {
             Text(isNew ? "Add a laptop" : "Edit \(laptop.name)").font(.system(.title3, design: .rounded).weight(.semibold)).foregroundStyle(p.text)
-            field("Name (optional)", $laptop.name, kb: .default)
-            field("IP address, e.g. 192.168.1.20", $laptop.host, kb: .numbersAndPunctuation)
-            field("Port", $port, kb: .numberPad)
+            field("Name (optional)", $laptop.name, mode: .text)
+            field("IP address, e.g. 192.168.1.20", $laptop.host, mode: .ip)
+            field("Port", $port, mode: .digits)
             if !laptop.host.isEmpty && !hostOK { hint("That address doesn't look right") }
             if !portOK { hint("Port must be 1 to 65535 (default 50505)") }
             Text("The agent prints its IP and port when it starts.").font(.caption).foregroundStyle(p.dim)
@@ -281,12 +281,8 @@ struct LaptopEditor: View {
         .presentationDetents([.medium, .large])
     }
 
-    private func field(_ prompt: String, _ text: Binding<String>, kb: UIKeyboardType) -> some View {
-        TextField(prompt, text: text)
-            .keyboardType(kb)
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
-            .foregroundStyle(p.text)
+    private func field(_ prompt: String, _ text: Binding<String>, mode: KeyMode) -> some View {
+        KeyField(prompt: prompt, text: text, mode: mode)
             .padding(.horizontal, 16)
             .frame(height: 48)
             .well(Capsule())
@@ -322,7 +318,6 @@ struct PairSheet: View {
     @EnvironmentObject private var conn: Connection
     @State private var pin = ""
     @State private var shake = 0.0
-    @FocusState private var focus: Bool
 
     var body: some View {
         VStack(spacing: 20) {
@@ -330,10 +325,10 @@ struct PairSheet: View {
                 .font(.system(size: 40, weight: .light))
                 .foregroundStyle(p.on)
                 .shadow(color: p.dark ? p.glow.opacity(0.7) : .clear, radius: 8)
-                .frame(width: 84, height: 84)
+                .frame(width: 72, height: 72)
                 .raised(Circle(), glow: true)
             Text("Pair with \(conn.displayName)").font(.system(.title3, design: .rounded).weight(.semibold)).foregroundStyle(p.text)
-            Text("Type the 6 digit PIN shown in the RemotePad agent window on the laptop.")
+            Text("Enter the 6 digit PIN shown in the RemotePad agent window on the laptop.")
                 .font(.subheadline).foregroundStyle(p.dim).multilineTextAlignment(.center)
 
             ZStack {
@@ -345,27 +340,13 @@ struct PairSheet: View {
                             .foregroundStyle(p.text)
                             .frame(width: 44, height: 54)
                             .well(12)
-                            .overlay(GlowRing(shape: RoundedRectangle(cornerRadius: 12, style: .continuous), on: focus && i == min(pin.count, 5)))
+                            .overlay(GlowRing(shape: RoundedRectangle(cornerRadius: 12, style: .continuous), on: i == min(pin.count, 5)))
                             .scaleEffect(ch.isEmpty ? 1 : 1.04)
                             .animation(.spring(response: 0.25, dampingFraction: 0.5), value: ch)
                     }
                 }
                 .modifier(Shake(amount: shake))
-                TextField("", text: $pin)
-                    .keyboardType(.numberPad)
-                    .textContentType(.oneTimeCode)
-                    .focused($focus)
-                    .foregroundStyle(.clear)
-                    .tint(.clear)
-                    .frame(width: 320, height: 54)
-                    .opacity(0.02)
-                    .onChange(of: pin) { _, v in
-                        let digits = String(v.filter(\.isNumber).prefix(6))
-                        if digits != v { pin = digits }
-                        if digits.count == 6 && !conn.pairBusy { conn.pair(pin: digits) }
-                    }
             }
-            .onTapGesture { focus = true }
 
             ZStack {
                 if conn.pairBusy {
@@ -375,6 +356,22 @@ struct PairSheet: View {
                 }
             }
             .frame(height: 24)
+
+            // App keypad: the iPad keyboard doesn't always show up for Playgrounds apps.
+            NeuKeypad(height: 54) { k in
+                guard !conn.pairBusy else { return }
+                switch k {
+                case .text(let d):
+                    guard pin.count < 6 else { return }
+                    pin += d
+                    if pin.count == 6 { conn.pair(pin: pin) }
+                case .backspace:
+                    if !pin.isEmpty { pin.removeLast() }
+                case .enter:
+                    break
+                }
+            }
+            .frame(maxWidth: 340)
 
             Button("Cancel") { conn.disconnect() }
                 .font(.label)
@@ -386,7 +383,6 @@ struct PairSheet: View {
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(p.bg.ignoresSafeArea())
-        .onAppear { focus = true }
         .onChange(of: conn.pairMsg) { _, m in
             guard m != nil else { return }
             pin = ""

@@ -129,9 +129,9 @@ struct ClipboardScreen: View {
 
     private var composer: some View {
         HStack(spacing: 10) {
-            TextField("Type text to send to the laptop", text: $draft, axis: .vertical)
+            KeyField(prompt: "Type text to send to the laptop", text: $draft, multiline: true)
                 .lineLimit(1...4)
-                .foregroundStyle(p.text)
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 13)
                 .well(22)

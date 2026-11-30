@@ -77,6 +77,9 @@ struct KeyboardScreen: View {
     @State private var altHeld = false
     @State private var altTask: Task<Void, Never>?
     @FocusState private var editorFocus: Bool
+    @AppStorage("systemKeyboard") private var system = false
+
+    private var typing: Bool { system ? focused : conn.isConnected }
 
     struct Typed: Identifiable {
         let id = UUID()
@@ -89,15 +92,29 @@ struct KeyboardScreen: View {
             NeuSegmented(items: Mode.allCases, selection: $mode, title: { $0.rawValue })
                 .padding(.horizontal, 16)
                 .onChange(of: mode) { _, m in
-                    focused = m == .live
-                    editorFocus = m == .compose
+                    focused = system && m == .live
+                    editorFocus = system && m == .compose
                 }
 
             if mode == .live { live } else { compose }
 
             specialKeys
+
+            if mode == .live && !system {
+                NeuKeyboard { k in
+                    guard conn.isConnected else { conn.notConnected(); return }
+                    switch k {
+                    case .text(let s): typedText(s)
+                    case .backspace: send("backspace")
+                    case .enter: send("enter")
+                    }
+                }
+                .padding(.horizontal, 10)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
         }
         .padding(.bottom, 8)
+        .animation(.spring(response: 0.4, dampingFraction: 0.85), value: mode)
         .onDisappear {
             focused = false
             releaseAlt()
@@ -110,15 +127,15 @@ struct KeyboardScreen: View {
         ZStack {
             Color.clear.well(26, depth: 1.1)
             VStack(spacing: 12) {
-                Image(systemName: focused ? "keyboard.fill" : "keyboard")
-                    .font(.system(size: 44, weight: .ultraLight))
-                    .foregroundStyle(focused ? p.on : p.dim)
-                    .shadow(color: focused && p.dark ? p.glow : .clear, radius: 10)
+                Image(systemName: typing ? "keyboard.fill" : "keyboard")
+                    .font(.system(size: system ? 44 : 34, weight: .ultraLight))
+                    .foregroundStyle(typing ? p.on : p.dim)
+                    .shadow(color: typing && p.dark ? p.glow : .clear, radius: 10)
                     .symbolEffect(.bounce, value: count)
-                Text(focused ? "Typing to \(conn.displayName)" : "Tap to start typing")
+                Text(typing ? "Typing to \(conn.displayName)" : (system ? "Tap to start typing" : "Connect a laptop to type"))
                     .font(.system(.headline, design: .rounded))
                     .foregroundStyle(p.text)
-                Text(focused ? "Every key goes straight to the laptop. \(count) sent." : "Uses your phone keyboard, including dictation.")
+                Text(typing ? "Every key goes straight to the laptop. \(count) sent." : (system ? "Uses the iPad keyboard, including dictation." : "Keys below go straight to the laptop."))
                     .font(.footnote)
                     .foregroundStyle(p.dim)
                     .contentTransition(.numericText())
@@ -131,12 +148,15 @@ struct KeyboardScreen: View {
             ForEach(typed) { t in
                 FloatingKey(text: t.text).offset(x: t.x)
             }
-            KeyCatcher(focused: $focused, dark: p.dark, onText: typedText, onBackspace: { send("backspace") }, onReturn: { send("enter") })
-                .frame(width: 1, height: 1)
-                .opacity(0.01)
+            if system {
+                KeyCatcher(focused: $focused, dark: p.dark, onText: typedText, onBackspace: { send("backspace") }, onReturn: { send("enter") })
+                    .frame(width: 1, height: 1)
+                    .opacity(0.01)
+            }
         }
         .contentShape(Rectangle())
         .onTapGesture {
+            guard system else { return }
             if conn.isConnected { focused.toggle() } else { conn.notConnected() }
         }
         .padding(.horizontal, 16)
@@ -176,13 +196,19 @@ struct KeyboardScreen: View {
     private var compose: some View {
         VStack(spacing: 12) {
             ZStack(alignment: .topLeading) {
-                TextEditor(text: $store.data.draft)
-                    .focused($editorFocus)
-                    .scrollContentBackground(.hidden)
-                    .font(.system(.body, design: .rounded))
-                    .foregroundStyle(p.text)
-                    .padding(10)
-                if store.data.draft.isEmpty {
+                if system {
+                    TextEditor(text: $store.data.draft)
+                        .focused($editorFocus)
+                        .scrollContentBackground(.hidden)
+                        .font(.system(.body, design: .rounded))
+                        .foregroundStyle(p.text)
+                        .padding(10)
+                } else {
+                    KeyField(prompt: "Tap to write. It's sent in one go, and the draft saves itself.", text: $store.data.draft, multiline: true)
+                        .font(.system(.body, design: .rounded))
+                        .padding(16)
+                }
+                if system && store.data.draft.isEmpty {
                     Text("Write here, then send it in one go. Drafts are saved automatically.")
                         .font(.body)
                         .foregroundStyle(p.dim)

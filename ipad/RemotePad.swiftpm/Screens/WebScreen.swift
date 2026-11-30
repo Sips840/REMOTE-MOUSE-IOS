@@ -85,14 +85,8 @@ struct WebScreen: View {
         HStack(spacing: 10) {
             HStack(spacing: 10) {
                 Image(systemName: "globe").foregroundStyle(addressFocus ? p.on : p.dim)
-                TextField("Search or type a URL", text: $address)
+                KeyField(prompt: "Search or type a URL", text: $address, onSubmit: { go(address) })
                     .focused($addressFocus)
-                    .keyboardType(.webSearch)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .submitLabel(.go)
-                    .onSubmit { go(address) }
-                    .foregroundStyle(p.text)
             }
             .padding(.horizontal, 14)
             .frame(height: 48)
@@ -247,7 +241,6 @@ struct BookmarkEditor: View {
                 .font(.system(.title3, design: .rounded).weight(.semibold)).foregroundStyle(p.text)
             field("Name", text: $bookmark.name)
             field("https://example.com", text: $bookmark.url)
-                .keyboardType(.URL)
             if !bookmark.url.isEmpty && !valid {
                 Text("Needs a name and a web address like youtube.com").font(.caption).foregroundStyle(p.bad)
             }
@@ -275,10 +268,7 @@ struct BookmarkEditor: View {
     }
 
     private func field(_ prompt: String, text: Binding<String>) -> some View {
-        TextField(prompt, text: text)
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
-            .foregroundStyle(p.text)
+        KeyField(prompt: prompt, text: text)
             .padding(.horizontal, 16)
             .frame(height: 48)
             .well(Capsule())

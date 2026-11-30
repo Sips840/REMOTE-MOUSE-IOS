@@ -8,6 +8,7 @@ struct SettingsScreen: View {
     @EnvironmentObject private var toasts: Toasts
     @State private var share: ShareItem?
     @State private var importing = false
+    @AppStorage("systemKeyboard") private var systemKeyboard = false
 
     var body: some View {
         ScrollView {
@@ -22,6 +23,7 @@ struct SettingsScreen: View {
                 }
                 group("Feel") {
                     ToggleRow(title: "Haptics", icon: "waveform", isOn: $store.data.settings.haptics)
+                    ToggleRow(title: "Use iPad keyboard", detail: "Off uses RemotePad's own keyboard, which always shows up. Turn on to use the system keyboard or a hardware keyboard", icon: "keyboard", isOn: $systemKeyboard)
                     ToggleRow(title: "Keep screen on", detail: "Stops the phone sleeping while you use it as a remote", icon: "sun.max", isOn: $store.data.settings.keepScreenOn)
                 }
                 group("Appearance") {
