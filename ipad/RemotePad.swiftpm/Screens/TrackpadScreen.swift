@@ -517,11 +517,13 @@ struct ScrollStrip: View {
 
             GeometryReader { g in
                 let gap: CGFloat = 14
+                // Height is 0 on the first layout pass; dividing by it gives NaN positions.
+                let h = max(g.size.height, 28)
                 ZStack {
-                    ForEach(0..<Int(g.size.height / gap) + 2, id: \.self) { i in
+                    ForEach(0..<Int(h / gap) + 2, id: \.self) { i in
                         let y = (CGFloat(i) * gap + offset.truncatingRemainder(dividingBy: gap) + gap)
-                            .truncatingRemainder(dividingBy: g.size.height + gap) - gap / 2
-                        let mid = 1 - abs(y - g.size.height / 2) / (g.size.height / 2)
+                            .truncatingRemainder(dividingBy: h + gap) - gap / 2
+                        let mid = max(0, 1 - abs(y - h / 2) / (h / 2))
                         Capsule()
                             .fill(active ? p.on.opacity(0.35 + 0.6 * mid) : p.dim.opacity(0.2 + 0.4 * mid))
                             .frame(width: 22 * (0.6 + 0.4 * mid), height: 2)
