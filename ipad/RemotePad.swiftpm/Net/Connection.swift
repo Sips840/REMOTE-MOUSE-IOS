@@ -887,7 +887,8 @@ final class Connection: ObservableObject {
     }
 
     func findCursor() {
-        act("cursor.find")
+        // iPads have no haptic motor, so say it on screen too.
+        if act("cursor.find") { toasts.show("Showing the cursor on \(displayName)", .info) }
     }
 
     // The PNG comes back as a normal file.offer, which Transfers picks up.
