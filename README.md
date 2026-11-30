@@ -4,6 +4,7 @@ Your own Remote Mouse: an iPhone / iPad app that drives a Windows laptop over Wi
 "hardware" UI (soft grey plastic in light mode, charcoal with glowing controls in dark mode).
 
 - `ipad/RemotePad.swiftpm`: the iOS app (SwiftUI, Swift Playgrounds App project, iOS 17+)
+- `ipad/Xcode`: Info.plist, asset catalog (icon, launch screen) and XcodeGen spec for building the same code in Xcode on a Mac, see `ipad/Xcode/README.md`
 - `windows/RemotePad.Agent`: the Windows agent (.NET 8 console app), see `windows/README.md`
 - `PROTOCOL.md`: the wire protocol both sides speak
 - `HANDOVER.md`: scope, architecture and decisions
