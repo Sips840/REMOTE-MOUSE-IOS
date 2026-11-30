@@ -1,3 +1,5 @@
+using System.Drawing;
+using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
@@ -54,6 +56,59 @@ static class Clip
             return true;
         });
     }
+
+    // Image bytes from the phone (anything GDI+ reads: PNG, JPEG, GIF, BMP, TIFF).
+    public static void SetImage(byte[] bytes)
+    {
+        Bitmap bmp;
+        try
+        {
+            using var src = new MemoryStream(bytes);
+            using var img = Image.FromStream(src);
+            bmp = new Bitmap(img);
+        }
+        catch (ArgumentException)
+        {
+            throw new UserError("That isn't an image the laptop can read (PNG, JPEG, GIF, BMP or TIFF)");
+        }
+        using (bmp)
+        {
+            using var png = new MemoryStream();
+            bmp.Save(png, ImageFormat.Png);
+            png.Position = 0;
+            Sta(() =>
+            {
+                // The plain bitmap for most apps, PNG next to it so the ones that know it keep transparency.
+                var data = new DataObject();
+                data.SetData(DataFormats.Bitmap, true, bmp);
+                data.SetData("PNG", false, png);
+                Clipboard.SetDataObject(data, true, 10, 50);
+                return true;
+            });
+        }
+    }
+
+    // Clipboard image as PNG bytes, or null when there's no image.
+    public static byte[]? GetImage() => Sta(() =>
+    {
+        for (int i = 0; ; i++)
+        {
+            try
+            {
+                // Browsers and Office put a PNG next to the bitmap; it keeps transparency, so prefer it.
+                if (Clipboard.GetData("PNG") is MemoryStream png && png.Length > 0) return png.ToArray();
+                using var img = Clipboard.GetImage();
+                if (img == null) return null;
+                using var ms = new MemoryStream();
+                img.Save(ms, ImageFormat.Png);
+                return ms.ToArray();
+            }
+            catch (ExternalException) when (i < 5)
+            {
+                Thread.Sleep(50);
+            }
+        }
+    });
 
     public static string Cap(string s)
     {

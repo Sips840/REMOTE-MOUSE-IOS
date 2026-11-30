@@ -12,6 +12,7 @@ class DataServer
 {
     const int MaxHeader = 8 * 1024;
     const int FileBuffer = 1024 * 1024;
+    const long MaxClipImage = 50L * 1024 * 1024;
     static readonly TimeSpan idle = TimeSpan.FromSeconds(30);
 
     readonly int port;
@@ -140,6 +141,11 @@ class DataServer
     {
         var size = msg["size"] is JsonValue sv && sv.TryGetValue<long>(out var n) && n >= 0
             ? n : throw new UserError("'size' is missing or not a whole number");
+        if (IsClip(msg))
+        {
+            await PutClip(msg, stream, timer, from, size);
+            return;
+        }
         var dir = Files.Received;
         if (Path.GetPathRoot(dir) is string drive && !drive.StartsWith(@"\\") && new DriveInfo(drive).AvailableFreeSpace < size)
             throw new UserError($"Not enough free space on the laptop's {drive.TrimEnd('\\')} drive for {Files.Size(size)}");
@@ -164,8 +170,28 @@ class DataServer
         Log.Say($"Received {name} ({Files.Size(size)}) from {from}", ConsoleColor.Green);
     }
 
+    // Image straight onto the laptop clipboard; nothing touches the disk.
+    static async Task PutClip(JsonObject msg, NetworkStream stream, CancellationTokenSource timer, string from, long size)
+    {
+        if (size > MaxClipImage) throw new UserError($"Clipboard images can be at most 50 MB, that one is {Files.Size(size)}");
+        var buf = new MemoryStream((int)size);
+        await Pump(stream, buf, size, timer);
+        Clip.SetImage(buf.ToArray());
+        await Send(stream, timer, new JsonObject { ["t"] = "put.ok", ["name"] = Session.OptStr(msg, "name") ?? "image", ["size"] = size });
+        Log.Say($"Image from {from} is on the clipboard ({Files.Size(size)})", ConsoleColor.Green);
+    }
+
     static async Task Get(JsonObject msg, NetworkStream stream, CancellationTokenSource timer, string to, Action streaming)
     {
+        if (IsClip(msg))
+        {
+            var png = Clip.GetImage() ?? throw new UserError("The laptop clipboard has no image");
+            await Send(stream, timer, new JsonObject { ["t"] = "get.ok", ["name"] = "clipboard.png", ["size"] = png.Length });
+            streaming();
+            await Pump(new MemoryStream(png), stream, png.Length, timer);
+            Log.Say($"Sent the clipboard image ({Files.Size(png.Length)}) to {to}", ConsoleColor.Green);
+            return;
+        }
         Offer? offer = null;
         string path;
         if (Session.OptStr(msg, "offer") is string id)
@@ -199,6 +225,8 @@ class DataServer
         }
         if (offer != null) Offers.Remove(offer);
     }
+
+    static bool IsClip(JsonObject msg) => msg["clip"] is JsonValue v && v.TryGetValue<bool>(out var b) && b;
 
     // Copies exactly count bytes. CopyToAsync would only take one token for the whole copy, which turns the
     // idle timeout into a 30 s cap on the transfer; here the timer restarts around every read and write.

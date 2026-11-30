@@ -116,6 +116,7 @@ static class Program
         };
         _ = data.Run(stop.Token);
         _ = SendTo.Serve(server, stop.Token);
+        Alerts.Start(server, stop.Token);
 
         _ = Task.Run(async () =>
         {
@@ -131,6 +132,7 @@ static class Program
         Log.Say("Shutting down");
         server.Stop();
         data.Stop();
+        Alerts.Stop();
         Discovery.Stop();
         return 0;
     }
@@ -138,7 +140,7 @@ static class Program
     static void Banner()
     {
         Log.Raw("");
-        Log.Raw("  RemotePad agent  (protocol v2.1)", ConsoleColor.Cyan);
+        Log.Raw("  RemotePad agent  (protocol v2.2)", ConsoleColor.Cyan);
         Log.Raw($"  {Environment.MachineName}, {SysInfo.OsName}, user {Environment.UserName}");
         Log.Raw($"  Data: {Config.Dir}");
         Log.Raw("");

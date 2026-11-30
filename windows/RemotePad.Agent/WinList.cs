@@ -104,7 +104,7 @@ static class WinList
         return real;
     }
 
-    static string? ExePath(uint pid)
+    public static string? ExePath(uint pid)
     {
         var h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
         if (h == IntPtr.Zero) return null;
@@ -120,7 +120,7 @@ static class WinList
         }
     }
 
-    static string AppName(string? exe, uint pid)
+    public static string AppName(string? exe, uint pid)
     {
         if (exe != null)
         {
@@ -143,7 +143,8 @@ static class WinList
         }
     }
 
-    static string? Icon(string exe)
+    // 32 px PNG as base64, cached per exe.
+    public static string? Icon(string exe)
     {
         lock (iconCache)
         {
@@ -188,9 +189,14 @@ static class WinList
     {
         var h = Find(id);
         if (IsIconic(h)) ShowWindow(h, SW_RESTORE);
+        if (!Foreground(h)) throw new UserError("Windows wouldn't switch to that window");
+        return Title(h);
+    }
 
-        // Windows only lets the foreground process hand out focus. Attaching to the current
-        // foreground thread plus a synthetic Alt tap convinces it we're allowed to.
+    // Windows only lets the foreground process hand out focus. Attaching to the current
+    // foreground thread plus a synthetic Alt tap convinces it we're allowed to.
+    public static bool Foreground(IntPtr h)
+    {
         var fgThread = GetWindowThreadProcessId(GetForegroundWindow(), out _);
         var me = GetCurrentThreadId();
         var attached = fgThread != 0 && fgThread != me && AttachThreadInput(me, fgThread, true);
@@ -204,8 +210,7 @@ static class WinList
         {
             if (attached) AttachThreadInput(me, fgThread, false);
         }
-        if (GetForegroundWindow() != h) throw new UserError("Windows wouldn't switch to that window");
-        return Title(h);
+        return GetForegroundWindow() == h;
     }
 
     public static string Close(string id)

@@ -25,7 +25,7 @@ static class Files
     // Everything Windows forbids in a file name except the two separators, which the path may use.
     static readonly char[] badPathChars = Path.GetInvalidFileNameChars().Where(c => c is not ('/' or '\\')).ToArray();
 
-    static string Downloads => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+    public static string Downloads => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
 
     public static string Received
     {

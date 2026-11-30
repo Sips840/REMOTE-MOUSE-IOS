@@ -28,11 +28,11 @@ class Session
     static readonly HashSet<string> inline = new()
     {
         "hello", "pair", "ping", "move", "click", "button", "scroll", "zoom", "text", "key", "keystate",
-        "media", "vol.set", "vol.mute", "sub",
+        "media", "vol.set", "vol.mute", "sub", "mix.set", "mix.mute", "laser",
     };
 
     // High rate messages: errors from these are throttled so a blocked SendInput doesn't flood the phone.
-    static readonly HashSet<string> hot = new() { "move", "scroll", "zoom" };
+    static readonly HashSet<string> hot = new() { "move", "scroll", "zoom", "laser" };
 
     static readonly JsonObject NoReply = new();
 
@@ -58,6 +58,7 @@ class Session
     long lastRecv = Environment.TickCount64;
     long lastHotErr;
     string? lastMedia;
+    string? lastArtId;
     uint lastClipSeq;
 
     public string Name => name;
@@ -176,7 +177,7 @@ class Session
     {
         try
         {
-            var reply = await Exec(t, msg);
+            var reply = await Exec(t, msg, rid);
             if (reply == NoReply) return;
             if (reply != null)
             {
@@ -209,7 +210,7 @@ class Session
         }
     }
 
-    async Task<JsonObject?> Exec(string t, JsonObject m)
+    async Task<JsonObject?> Exec(string t, JsonObject m, JsonNode? rid)
     {
         switch (t)
         {
@@ -260,6 +261,41 @@ class Session
                 var level = (int)Math.Round(Num(m, "v"));
                 Display.SetBrightness(level);
                 return Ok($"Brightness {Math.Clamp(level, 0, 100)}%");
+
+            case "media.seek":
+                var pos = Num(m, "pos");
+                Log.Info($"Seeked {await Audio.Seek(pos)} to {pos:0}s");
+                PushMediaSoon();
+                return null;
+
+            case "mix.list": return Mixer.List(icons: true);
+            case "mix.set":
+            case "mix.mute":
+                var mixId = Str(m, "id");
+                if (t == "mix.set") Mixer.Set(mixId, Num(m, "v"), null);
+                else Mixer.Set(mixId, null, Bool(m, "on"));
+                if (mixId == Mixer.Master) PushMediaSoon(); // the volume knob follows the master
+                return null;
+
+            case "audio.set":
+                var output = Audio.SetDefault(Str(m, "id"));
+                Log.Say($"Audio output switched to {output}", ConsoleColor.Cyan);
+                PushMediaSoon(info: true);
+                return Ok($"Playing on {output}");
+
+            case "laser":
+                Overlay.Laser(Bool(m, "on"), OptNum(m, "x"), OptNum(m, "y"), OptStr(m, "color"));
+                return null;
+            case "cursor.find":
+                Overlay.FindCursor();
+                return null;
+            case "blank":
+                var blank = Bool(m, "on");
+                Overlay.Blank(blank);
+                Log.Say(blank ? $"{name} blanked the screen (Esc on the laptop brings it back)" : "Screen unblanked", ConsoleColor.Cyan);
+                return null;
+            case "screen.shot":
+                return Shot(m["monitor"] == null ? null : (int)Num(m, "monitor"), rid);
 
             case "info.get": return await Info();
             case "sub":
@@ -410,7 +446,7 @@ class Session
         var topics = new HashSet<string>();
         foreach (var node in arr)
         {
-            if (node is JsonValue v && v.TryGetValue<string>(out var topic) && topic is "stats" or "media" or "clip")
+            if (node is JsonValue v && v.TryGetValue<string>(out var topic) && topic is "stats" or "media" or "clip" or "mix" or "alerts")
                 topics.Add(topic);
         }
         lock (subs)
@@ -424,10 +460,33 @@ class Session
         Log.Info($"{name} subscribed to [{string.Join(", ", topics)}]");
     }
 
+    public bool Wants(string topic)
+    {
+        lock (subs) return subs.Contains(topic);
+    }
+
+    // The ok goes out before the file.offer so the phone knows the shot worked before the file shows up.
+    JsonObject Shot(int? monitor, JsonNode? rid)
+    {
+        var path = Shots.Take(monitor);
+        var info = new FileInfo(path);
+        var ok = Ok("Screenshot taken");
+        if (rid != null) ok["ref"] = rid.DeepClone();
+        Send(ok);
+        Offers.Add(new Offer(Guid.NewGuid().ToString("N"), info.FullName, info.Name, info.Length, DateTime.UtcNow), server);
+        Log.Say($"Screenshot {info.Name} ({Files.Size(info.Length)}) sent to {name}", ConsoleColor.Cyan);
+        return NoReply;
+    }
+
     async Task<JsonObject> Info()
     {
         var (device, volume, muted) = Audio.State();
-        var np = await Audio.Playing();
+        JsonObject? media = null;
+        if (await Audio.Playing() is NowPlaying np)
+        {
+            media = new JsonObject { ["title"] = np.Title, ["artist"] = np.Artist, ["app"] = np.App, ["playing"] = np.Playing };
+            Audio.Extras(media, np);
+        }
         return new JsonObject
         {
             ["t"] = "info",
@@ -437,17 +496,24 @@ class Session
             ["cpu"] = SysInfo.CpuName,
             ["cores"] = SysInfo.Cores,
             ["ram"] = SysInfo.RamTotal,
-            ["audio"] = new JsonObject { ["device"] = device, ["volume"] = volume, ["muted"] = muted, ["outputs"] = Audio.Outputs() },
+            ["audio"] = new JsonObject
+            {
+                ["device"] = device, ["volume"] = volume, ["muted"] = muted, ["outputs"] = Audio.Outputs(), ["devices"] = Audio.Devices(),
+            },
             ["monitors"] = Display.Monitors(),
             ["brightness"] = Display.Brightness(),
-            ["media"] = np == null ? null : new JsonObject
-            {
-                ["title"] = np.Title,
-                ["artist"] = np.Artist,
-                ["app"] = np.App,
-                ["playing"] = np.Playing,
-            },
+            ["media"] = WithArt(media),
         };
+    }
+
+    // `art` only rides along when the artId differs from the last one this session was sent.
+    JsonObject? WithArt(JsonObject? o)
+    {
+        var id = o?["artId"]?.GetValue<string>();
+        if (id == lastArtId) return o;
+        if (id != null && Audio.ArtFor(id) is string art) o!["art"] = art;
+        lastArtId = id;
+        return o;
     }
 
     static string OpenUrl(string u)
@@ -458,16 +524,17 @@ class Session
         return uri.AbsoluteUri;
     }
 
-    void PushMediaSoon()
+    void PushMediaSoon(bool info = false)
     {
         _ = Task.Run(async () =>
         {
-            await Task.Delay(150); // let Windows apply the change before reading it back
+            await Task.Delay(info ? 400 : 150); // let Windows apply the change before reading it back
             try
             {
                 var media = await Audio.Media();
                 lastMedia = media.ToJsonString();
-                Send(media);
+                Send(WithArt(media)!);
+                if (info) Send(await Info());
             }
             catch (Exception ex)
             {
@@ -478,12 +545,12 @@ class Session
 
     async Task Loop()
     {
-        long lastStats = 0, lastMediaPoll = 0, lastClipPoll = 0;
+        long lastStats = 0, lastMediaPoll = 0, lastClipPoll = 0, lastMix = 0;
         while (!closed)
         {
             try
             {
-                await Task.Delay(250, cts.Token);
+                await Task.Delay(100, cts.Token); // mix.levels rate
             }
             catch (OperationCanceledException)
             {
@@ -499,12 +566,13 @@ class Session
             }
             if (!paired) continue;
 
-            bool stats, media, clip;
+            bool stats, media, clip, mix;
             lock (subs)
             {
                 stats = subs.Contains("stats");
                 media = subs.Contains("media");
                 clip = subs.Contains("clip");
+                mix = subs.Contains("mix");
             }
 
             // Push failures are logged and retried on the next tick; they never end the session.
@@ -523,8 +591,17 @@ class Session
                     if (json != lastMedia)
                     {
                         lastMedia = json;
-                        Send(msg);
+                        Send(WithArt(msg)!);
                     }
+                }
+                if (mix)
+                {
+                    if (now - lastMix >= 1000)
+                    {
+                        lastMix = now;
+                        Send(Mixer.List(icons: false));
+                    }
+                    Send(Mixer.Levels());
                 }
                 if (clip && now - lastClipPoll >= 1000)
                 {
@@ -600,6 +677,8 @@ class Session
 
     public static string? OptStr(JsonObject m, string k) =>
         m[k] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+
+    static double? OptNum(JsonObject m, string k) => m[k] == null ? null : Num(m, k);
 
     static double Num(JsonObject m, string k, double? def = null)
     {

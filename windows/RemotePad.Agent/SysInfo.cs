@@ -190,6 +190,16 @@ static class SysInfo
         };
     }
 
+    // For the battery alert: null on desktops. Unknown AC state counts as unplugged.
+    public static (int Pct, bool Ac)? Power()
+    {
+        if (!GetSystemPowerStatus(out var s)) return null;
+        if ((s.BatteryFlag & 128) != 0 || s.BatteryFlag == 255 || s.BatteryLifePercent == 255) return null;
+        return (s.BatteryLifePercent, s.ACLineStatus == 1);
+    }
+
+    public static double? Temperature => Temp();
+
     // WMI is slow and some laptops have no thermal zone at all, so cache for 5s and give up for good after a failure.
     static double? Temp()
     {

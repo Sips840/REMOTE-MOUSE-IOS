@@ -2,7 +2,7 @@
 
 The laptop side of RemotePad. A .NET 8 console app that listens on TCP 50505 (and 50506 for file transfer),
 advertises itself over mDNS (`_remotepad._tcp`) and turns messages from the phone into mouse, keyboard, media,
-clipboard, power and app launch actions, and moves files both ways. The wire protocol is in [../PROTOCOL.md](../PROTOCOL.md).
+clipboard, power and app launch actions, moves files both ways, and does the presentation and mixer extras of v2.2. The wire protocol is in [../PROTOCOL.md](../PROTOCOL.md).
 
 ## Build
 
@@ -69,6 +69,62 @@ starts a second one, it talks to the running agent over the `RemotePad.Send` nam
 
 `--sendto off` removes the shortcut and remembers that in `config.json`; `--sendto on` brings it back.
 
+## Extras (v2.2)
+
+### App mixer
+
+Like the Windows volume mixer, for the default output device. `mix.list` returns the device volume first (id
+`master`, named after the device), then one item per audio session (an app that has opened the output): name from
+the exe's description, process name, volume, mute, current peak and a 32 px icon. While the phone is subscribed to
+`mix` the agent pushes the list every second (without icons) and the peak levels every 100 ms. Session ids are a
+short hash of the Windows session instance id, so they stay the same while the app keeps its session and change if
+it restarts. Unplugging or switching the output is picked up on the next refresh.
+
+### Now playing and output devices
+
+`media` and `info.media` carry the position and length of the track when the app reports a timeline, plus the cover
+art as a JPEG of at most 300 px. The art goes out only when it changed since the last message to that phone
+(`artId`); between Windows timeline updates the position is moved along by the agent while playing. `media.seek`
+works when the app allows it (Spotify, browsers and Media Player mostly do); otherwise the phone gets an error.
+
+`info.audio.devices` lists the active outputs. `audio.set` makes one the default for every role (console, multimedia,
+communications). Windows has no public API for this; the agent uses the undocumented `IPolicyConfig` COM interface,
+the same one the Sound settings page uses. It has worked unchanged since Windows 7, but a future update could break
+it; the phone then gets "This version of Windows doesn't let RemotePad switch outputs".
+
+### Presentation helpers
+
+- **Laser**: a glowing dot (red unless the phone picks a colour) over everything on the primary screen. It ignores
+  the mouse, never takes focus, isn't in screenshots, and hides after 3 s without updates.
+- **Find cursor**: rings expand around the mouse pointer for about a second.
+- **Blank**: a black full screen window on the primary screen. It takes focus, so Esc on the laptop (or Alt+F4) also
+  removes it.
+
+Sizes follow the Windows display scale.
+
+### Screenshots
+
+`screen.shot` captures every screen, or one monitor by its index in `info.monitors`, saves a PNG as
+`%APPDATA%\RemotePad\shots\Screenshot YYYY-MM-DD HH-MM-SS.png` (the last 20 are kept) and offers it to the phone
+like a Send to file. Capturing fails while the laptop is locked.
+
+### Alerts
+
+Pushed to the phone while it's subscribed to `alerts` (the app always is); with no phone connected they only go to the
+log, nothing is saved for later.
+
+- **battery**: below 20% and not plugged in. Once per drop; it fires again only after charging above 25% or plugging in.
+- **hot**: the temperature reading (see Temperature below) is over 90 C. At most every 10 minutes.
+- **download**: a new file in the top level of `Downloads`, once it's finished (same size for about a second and not
+  open for writing). In progress names (`.tmp`, `.crdownload`, `.part`, `.partial`), hidden files, empty placeholders
+  and subfolders such as `Downloads\RemotePad` are ignored.
+
+### Image clipboard
+
+Over the data connection: a `put` with `"clip": true` (up to 50 MB of PNG, JPEG, GIF, BMP or TIFF) goes onto the
+laptop clipboard instead of into a file, as a bitmap plus a PNG copy so apps that understand PNG keep transparency.
+A `get` with `"clip": true` returns the clipboard image as `clipboard.png`, or an error when there's none.
+
 ## Firewall
 
 On first run Windows asks whether to allow RemotePad.Agent on networks. Allow **Private**. If you missed the prompt or
@@ -106,6 +162,7 @@ All in `%APPDATA%\RemotePad\`:
 | `config.json` | port, machine id, paired devices (name, SHA-256 of the token, paired/last seen), `hiddenApps`, `sendTo` |
 | `apps-cache.json` | last app catalog from `Get-StartApps`, refreshed when older than 10 minutes |
 | `logs\remotepad-YYYY-MM-DD.log` | one log per day, files older than 7 days are deleted on start |
+| `shots\` | screenshots taken from the phone, the newest 20 are kept |
 
 `hiddenApps` takes app ids or names; those apps are left out of the list sent to the phone and can't be launched.
 Delete `config.json` to reset everything (the machine id changes too, so phones treat it as a new laptop).
@@ -138,6 +195,18 @@ You get `{"t":"pair.ok","token":"..."}`. From now on this connection is paired:
 {"t":"apps.launch","id":"not-a-real-app","rid":"3"}
 {"t":"sub","topics":["stats","media"]}
 {"t":"ping"}
+```
+
+The v2.2 extras:
+
+```
+{"t":"mix.list","rid":"6"}
+{"t":"laser","on":true,"x":0.5,"y":0.5}
+{"t":"laser","on":false}
+{"t":"cursor.find"}
+{"t":"screen.shot","rid":"7"}
+{"t":"blank","on":true}
+{"t":"blank","on":false}
 ```
 
 Next time, reconnect with the token instead of a PIN:
@@ -184,6 +253,10 @@ Uploading needs the exact byte count in the header, so it's easier from a script
   one in Sound settings.
 - **Brightness says not supported**: external monitors and most desktops don't expose brightness to Windows.
 - **Now playing is empty**: the app has to publish media controls to Windows (Spotify, browsers, Media Player do).
+- **No cover art or position**: the app doesn't give Windows a thumbnail or a timeline; some browsers only do for
+  some sites.
+- **An app is missing from the mixer**: it only shows up once it has opened the default output (played something).
+- **No download alerts**: only files directly in `Downloads` count, and the phone has to be connected at the time.
 - **Apps list is empty or stale**: send `apps.list` with `"force":true`. It runs
   `powershell Get-StartApps`, which can be slow the first time.
 - **Hibernate fails**: hibernation is off; enable it with `powercfg /hibernate on` from an admin terminal.
