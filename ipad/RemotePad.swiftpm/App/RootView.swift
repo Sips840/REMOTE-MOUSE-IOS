@@ -93,6 +93,11 @@ struct RootView: View {
         .onChange(of: store.settings.haptics) { _, v in Haptics.on = v }
         .onChange(of: store.settings.keepScreenOn) { _, v in UIApplication.shared.isIdleTimerDisabled = v }
         .onChange(of: store.settings.clipAutoReceive) { _, _ in conn.sendSub() }
+        .onReceive(NotificationCenter.default.publisher(for: .deviceShaken)) { _ in
+            guard store.settings.shakeToFind, conn.isConnected else { return }
+            conn.findCursor()
+            Haptics.success()
+        }
         .onChange(of: store.problem) { _, msg in
             if let msg {
                 toasts.show(msg, .warn)
@@ -294,5 +299,21 @@ struct SectionGrid: View {
             .frame(maxWidth: 760)
         }
         .onAppear { shown = true }
+    }
+}
+
+// MARK: - Shake
+
+extension Notification.Name {
+    static let deviceShaken = Notification.Name("RemotePadDeviceShaken")
+}
+
+// Shake anywhere: the window sees it even when no text field is first responder.
+extension UIWindow {
+    open override func motionEnded(_ motion: UIEvent.EventSubtype, with event: UIEvent?) {
+        if motion == .motionShake {
+            NotificationCenter.default.post(name: .deviceShaken, object: nil)
+        }
+        super.motionEnded(motion, with: event)
     }
 }

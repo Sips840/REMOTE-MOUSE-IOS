@@ -9,9 +9,11 @@ struct MediaScreen: View {
     @State private var editingBright = false
     @State private var lastEdit = Date.distantPast
     @State private var showDetails = false
+    @State private var scrub: Double?
 
     private var muted: Bool { conn.media?.muted ?? false }
     private var playing: Bool { conn.media?.playing ?? false }
+    private var tint: Color? { conn.art?.tint.map { Color(uiColor: $0) } }
 
     var body: some View {
         GeometryReader { g in
@@ -57,27 +59,95 @@ struct MediaScreen: View {
     // MARK: now playing
 
     private var nowPlaying: some View {
-        HStack(spacing: 14) {
-            Equalizer(playing: playing && !muted)
-                .frame(width: 54, height: 54)
-                .raised(16, depth: 0.8)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(conn.media?.title ?? (conn.isConnected ? "Nothing playing" : "Not connected"))
-                    .font(.system(.headline, design: .rounded))
-                    .foregroundStyle(p.text)
-                    .lineLimit(1)
-                Text([conn.media?.artist, conn.media?.app].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ").ifEmpty("Play something on the laptop"))
-                    .font(.subheadline)
-                    .foregroundStyle(p.dim)
-                    .lineLimit(1)
+        VStack(spacing: 12) {
+            HStack(spacing: 16) {
+                artwork
+                titles
+                Spacer(minLength: 0)
+                Image(systemName: muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                    .foregroundStyle(muted ? p.bad : p.on)
+                    .contentTransition(.symbolEffect(.replace))
             }
-            .animation(.easeInOut, value: conn.media?.title)
-            Spacer(minLength: 0)
-            Image(systemName: muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                .foregroundStyle(muted ? p.bad : p.on)
-                .contentTransition(.symbolEffect(.replace))
+            if let m = conn.media, let dur = m.dur, dur > 0, m.pos != nil {
+                progress(m, dur)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
         }
         .card()
+        .animation(.spring(response: 0.4, dampingFraction: 0.85), value: conn.media?.dur != nil)
+    }
+
+    // Soft blob in the art's average colour, sits behind the art and the knob.
+    private func glow(_ size: CGFloat) -> some View {
+        Circle()
+            .fill(tint ?? p.accent)
+            .frame(width: size, height: size)
+            .blur(radius: size * 0.3)
+            .opacity(tint == nil ? 0 : (p.dark ? 0.7 : 0.5))
+            .animation(.easeInOut(duration: 1.2), value: conn.art?.id)
+            .allowsHitTesting(false)
+    }
+
+    private var artwork: some View {
+        ZStack {
+            if let a = conn.art {
+                Image(uiImage: a.image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 84, height: 84)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(p.line, lineWidth: 1))
+                    .shadow(color: p.shadow, radius: 6, x: 3, y: 4)
+                    .id(a.id)
+                    .transition(.opacity.combined(with: .scale(scale: 0.92)))
+            } else {
+                Equalizer(playing: playing && !muted)
+                    .frame(width: 84, height: 84)
+                    .raised(16, depth: 0.8)
+                    .transition(.opacity)
+            }
+        }
+        .frame(width: 84, height: 84)
+        .background(glow(96))
+        .animation(.easeInOut(duration: 0.5), value: conn.art?.id)
+    }
+
+    // Ticks locally once a second between pushes; seeks when the finger lifts.
+    private func progress(_ m: MediaState, _ dur: Double) -> some View {
+        TimelineView(.periodic(from: Date(), by: 1)) { tl in
+            let shown = min(dur, scrub ?? (m.position(at: tl.date) ?? 0))
+            VStack(spacing: 0) {
+                NeuSlider(value: Binding(get: { shown }, set: { scrub = $0 }), range: 0...dur, onEditing: { e in
+                    if !e, let s = scrub {
+                        conn.seek(s)
+                        scrub = nil
+                    }
+                })
+                HStack {
+                    Text(Fmt.clock(shown))
+                    Spacer()
+                    Text("-" + Fmt.clock(dur - shown))
+                }
+                .font(.caption)
+                .monospacedDigit()
+                .foregroundStyle(scrub == nil ? p.dim : p.on)
+                .padding(.horizontal, 4)
+            }
+        }
+    }
+
+    private var titles: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(conn.media?.title ?? (conn.isConnected ? "Nothing playing" : "Not connected"))
+                .font(.system(.headline, design: .rounded))
+                .foregroundStyle(p.text)
+                .lineLimit(1)
+            Text([conn.media?.artist, conn.media?.app].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ").ifEmpty("Play something on the laptop"))
+                .font(.subheadline)
+                .foregroundStyle(p.dim)
+                .lineLimit(1)
+        }
+        .animation(.easeInOut, value: conn.media?.title)
     }
 
     // MARK: knob, brightness, transport
@@ -96,6 +166,7 @@ struct MediaScreen: View {
                     })
                     .opacity(muted ? 0.55 : 1)
                     .saturation(muted ? 0 : 1)
+                    .background(glow(knob * 1.1))
 
                     HStack {
                         stepButton("minus") { nudge(-0.05) }
@@ -197,7 +268,12 @@ struct MediaScreen: View {
             if let i = conn.info {
                 infoRow("laptopcomputer", i.host, [i.os, i.user.map { "signed in as \($0)" }].compactMap { $0 }.joined(separator: " · "))
                 infoRow("hifispeaker", conn.media?.device ?? i.audio?.device ?? "No audio device", "Audio output")
-                if let outs = i.audio?.outputs, outs.count > 1 {
+                if let devs = i.audio?.devices, !devs.isEmpty {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(devs) { d in outputRow(d) }
+                    }
+                    .padding(.leading, 4)
+                } else if let outs = i.audio?.outputs, outs.count > 1 {
                     VStack(alignment: .leading, spacing: 6) {
                         ForEach(outs, id: \.self) { o in
                             HStack(spacing: 8) {
@@ -228,6 +304,42 @@ struct MediaScreen: View {
             }
         }
         .card()
+    }
+
+    private func outputRow(_ d: AudioDevice) -> some View {
+        let on = d.isDefault == true
+        return HStack(spacing: 12) {
+            Image(systemName: outputIcon(d.name))
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(on ? p.on : p.dim)
+                .shadow(color: on && p.dark ? p.glow.opacity(0.8) : .clear, radius: 5)
+                .frame(width: 28)
+            Text(d.name)
+                .font(.system(.subheadline, design: .rounded).weight(on ? .semibold : .regular))
+                .foregroundStyle(on ? p.text : p.dim)
+                .lineLimit(1)
+            Spacer(minLength: 6)
+            if conn.switchingOutput == d.id {
+                Spinner(size: 18)
+            }
+            GlowToggle(isOn: Binding(get: { on }, set: { _ in }), onChange: { _ in
+                if on {
+                    conn.toasts.show("Already playing on \(d.name)", .info)
+                } else {
+                    conn.setOutput(d.id)
+                }
+            })
+            .disabled(conn.switchingOutput != nil)
+        }
+        .padding(.vertical, 5)
+        .animation(.easeInOut(duration: 0.25), value: on)
+    }
+
+    private func outputIcon(_ name: String) -> String {
+        let n = name.lowercased()
+        if n.contains("headphone") || n.contains("headset") || n.contains("airpods") || n.contains("buds") { return "headphones" }
+        if n.contains("hdmi") || n.contains("display") || n.contains("monitor") || n.contains("tv") { return "tv" }
+        return "hifispeaker"
     }
 
     private func infoRow(_ icon: String, _ title: String, _ sub: String) -> some View {

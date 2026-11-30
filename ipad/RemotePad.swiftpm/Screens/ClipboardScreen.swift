@@ -6,6 +6,7 @@ struct ClipboardScreen: View {
     @EnvironmentObject private var conn: Connection
     @EnvironmentObject private var store: Store
     @EnvironmentObject private var toasts: Toasts
+    @EnvironmentObject private var transfers: Transfers
 
     enum Filter: String, CaseIterable { case all = "All", sent = "Sent", received = "Received", pinned = "Pinned" }
     @State private var filter: Filter = .all
@@ -41,6 +42,7 @@ struct ClipboardScreen: View {
                     fromLaptopCard
                 }
                 composer
+                imageCard
                 ToggleRow(title: "Receive laptop copies", detail: "Anything you copy on the laptop lands in this history",
                           icon: "arrow.down.doc", isOn: $store.data.settings.clipAutoReceive)
                     .card(18, padding: 14)
@@ -125,6 +127,66 @@ struct ClipboardScreen: View {
         }
         .buttonStyle(.neu(24))
         .disabled(fetching)
+    }
+
+    // Images go over the file channel; iOS asks before RemotePad reads the phone clipboard.
+    private var imageCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Caption("Images")
+            HStack(spacing: 12) {
+                imageButton("photo.on.rectangle.angled", "Send image", "Phone clipboard to laptop", busy: clipBusy(.up)) { sendImage() }
+                imageButton("photo", "Get image", "Laptop clipboard to phone", busy: clipBusy(.down)) { getImage() }
+            }
+        }
+        .card(22, padding: 14)
+    }
+
+    private func imageButton(_ icon: String, _ title: String, _ sub: String, busy: Bool, run: @escaping () -> Void) -> some View {
+        Button(action: run) {
+            HStack(spacing: 12) {
+                ZStack {
+                    if busy {
+                        Spinner(size: 22)
+                    } else {
+                        Image(systemName: icon)
+                            .font(.system(size: 22, weight: .light))
+                            .foregroundStyle(p.on)
+                            .shadow(color: p.dark ? p.glow.opacity(0.6) : .clear, radius: 6)
+                    }
+                }
+                .frame(width: 34, height: 34)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.system(.subheadline, design: .rounded).weight(.semibold)).foregroundStyle(p.text)
+                    Text(sub).font(.caption2).foregroundStyle(p.dim).lineLimit(2)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.neu(18, depth: 0.8))
+        .disabled(busy)
+    }
+
+    private func clipBusy(_ d: TransferRecord.Dir) -> Bool {
+        transfers.jobs.contains { $0.isClip && $0.dir == d }
+    }
+
+    private func sendImage() {
+        guard conn.isConnected else { conn.notConnected(); return }
+        guard UIPasteboard.general.hasImages, let img = UIPasteboard.general.image else {
+            toasts.show("The phone clipboard has no image. Copy a photo or screenshot first.", .warn)
+            return
+        }
+        transfers.clipImageUp(img)
+        toasts.show("Sending the image to \(conn.displayName)", .info)
+        Haptics.tap()
+    }
+
+    private func getImage() {
+        guard conn.isConnected else { conn.notConnected(); return }
+        transfers.clipImageDown()
+        Haptics.tap()
     }
 
     private var composer: some View {

@@ -1,6 +1,7 @@
 import Foundation
 import Network
 import SwiftUI
+import UIKit
 import CoreTransferable
 import UniformTypeIdentifiers
 
@@ -13,6 +14,8 @@ final class Transfers: ObservableObject {
             case upload(URL)
             case download(root: String, path: String)
             case offer(String)
+            case clipUp(URL)       // PNG staged in Outgoing, goes onto the laptop clipboard
+            case clipDown          // laptop clipboard image, ends up on UIPasteboard
         }
         let id = UUID()
         var name: String
@@ -22,8 +25,16 @@ final class Transfers: ObservableObject {
         var running = false
         var speed: Double = 0
         var dir: TransferRecord.Dir {
-            if case .upload = kind { return .up }
-            return .down
+            switch kind {
+            case .upload, .clipUp: return .up
+            default: return .down
+            }
+        }
+        var isClip: Bool {
+            switch kind {
+            case .clipUp, .clipDown: return true
+            default: return false
+            }
         }
     }
 
@@ -43,6 +54,7 @@ final class Transfers: ObservableObject {
     private var expected: Double = 0
     private var partURL: URL?
     private var finalName: String?
+    private var destURL: URL?
     private var watchdog: Task<Void, Never>?
 
     static let received: URL = folder("Received", in: .documentDirectory)
@@ -92,8 +104,38 @@ final class Transfers: ObservableObject {
         enqueue(Job(name: name, size: size, kind: .offer(id)))
     }
 
+    // MARK: image clipboard
+
+    func clipImageUp(_ img: UIImage) {
+        guard let d = img.pngData() else {
+            toasts.show("Couldn't read that image", .error)
+            return
+        }
+        let url = Self.unique("Clipboard image.png", in: Self.outgoing)
+        do {
+            try d.write(to: url, options: .atomic)
+        } catch {
+            toasts.show("Couldn't prepare the image: \(error.localizedDescription)", .error)
+            return
+        }
+        enqueue(Job(name: "Clipboard image", size: Double(d.count), kind: .clipUp(url)))
+    }
+
+    func clipImageDown() {
+        enqueue(Job(name: "Clipboard image", size: 0, kind: .clipDown))
+    }
+
     func retry(_ r: TransferRecord) {
-        if r.dir == .up, let local = r.local, FileManager.default.fileExists(atPath: Self.outgoing.appendingPathComponent(local).path) {
+        if r.clip == true {
+            if r.dir == .down {
+                clipImageDown()
+            } else if let local = r.local, FileManager.default.fileExists(atPath: Self.outgoing.appendingPathComponent(local).path) {
+                let url = Self.outgoing.appendingPathComponent(local)
+                enqueue(Job(name: "Clipboard image", size: Self.size(of: url), kind: .clipUp(url)))
+            } else {
+                toasts.show("That image is gone; copy it again", .warn)
+            }
+        } else if r.dir == .up, let local = r.local, FileManager.default.fileExists(atPath: Self.outgoing.appendingPathComponent(local).path) {
             uploadStaged(Self.outgoing.appendingPathComponent(local))
         } else if r.dir == .down, let root = r.remoteRoot, let path = r.remotePath {
             download(root: root, path: path, name: r.name, size: r.size)
@@ -139,6 +181,7 @@ final class Transfers: ObservableObject {
         lastProgress = Date()
         partURL = nil
         finalName = nil
+        destURL = nil
 
         var header: [String: Any] = ["token": token]
         switch job.kind {
@@ -158,6 +201,19 @@ final class Transfers: ObservableObject {
         case .offer(let id):
             header["t"] = "get"
             header["offer"] = id
+        case .clipUp(let url):
+            guard let h = try? FileHandle(forReadingFrom: url) else {
+                finish(job, error: "The staged image is gone")
+                return
+            }
+            fh = h
+            header["t"] = "put"
+            header["name"] = "clipboard.png"
+            header["size"] = Int64(job.size)
+            header["clip"] = true
+        case .clipDown:
+            header["t"] = "get"
+            header["clip"] = true
         }
 
         let tcp = NWProtocolTCP.Options()
@@ -253,12 +309,22 @@ final class Transfers: ObservableObject {
         switch t {
         case "put.ok":
             finalName = obj["name"] as? String
-            finish(job, error: nil, remote: ("received", obj["path"] as? String ?? finalName ?? job.name))
+            if job.isClip {
+                finish(job, error: nil)
+            } else {
+                finish(job, error: nil, remote: ("received", obj["path"] as? String ?? finalName ?? job.name))
+            }
         case "get.ok":
             let name = (obj["name"] as? String).map(Self.safeName) ?? job.name
             expected = (obj["size"] as? NSNumber)?.doubleValue ?? job.size
-            updateJob(job.id) { $0.name = name; $0.size = self.expected }
-            let dest = Self.unique(name, in: Self.received)
+            let clip = job.isClip
+            updateJob(job.id) { j in
+                if !clip { j.name = name }
+                j.size = self.expected
+            }
+            // Clipboard images only pass through a temp file, never the Received folder.
+            let dest = clip ? FileManager.default.temporaryDirectory.appendingPathComponent("remotepad-clip-\(job.id.uuidString).png")
+                            : Self.unique(name, in: Self.received)
             let part = dest.appendingPathExtension("part")
             FileManager.default.createFile(atPath: part.path, contents: nil)
             guard let h = try? FileHandle(forWritingTo: part) else {
@@ -267,6 +333,7 @@ final class Transfers: ObservableObject {
             }
             fh = h
             partURL = part
+            destURL = dest
             finalName = dest.lastPathComponent
             if expected == 0 {
                 finish(job, error: nil)
@@ -315,17 +382,29 @@ final class Transfers: ObservableObject {
         try? fh?.close()
         fh = nil
 
+        var error = error
         var localName: String?
         if job.dir == .down {
-            if error == nil, let part = partURL, let name = finalName {
-                let dest = Self.received.appendingPathComponent(name)
+            if error == nil, let part = partURL, let dest = destURL {
                 try? FileManager.default.moveItem(at: part, to: dest)
-                localName = name
+                if job.isClip {
+                    if let img = UIImage(contentsOfFile: dest.path) {
+                        UIPasteboard.general.image = img
+                    } else {
+                        error = "The laptop sent an image this device can't read"
+                    }
+                    try? FileManager.default.removeItem(at: dest)
+                } else {
+                    localName = dest.lastPathComponent
+                }
             } else if let part = partURL {
                 try? FileManager.default.removeItem(at: part)
             }
-        } else if case .upload(let url) = job.kind {
-            localName = url.lastPathComponent
+        } else {
+            switch job.kind {
+            case .upload(let url), .clipUp(let url): localName = url.lastPathComponent
+            default: break
+            }
         }
 
         jobs.removeAll { $0.id == job.id }
@@ -342,6 +421,8 @@ final class Transfers: ObservableObject {
             toasts.show("Cancelled \(job.name)", .info)
         } else if let error {
             toasts.show("\(job.name): \(error)", .error)
+        } else if job.isClip {
+            toasts.show(job.dir == .up ? "Image copied to \(conn.displayName)'s clipboard" : "Laptop image copied to this device", .success)
         } else {
             toasts.show(job.dir == .up ? "Sent \(rec.name) to \(conn.displayName)" : "Received \(rec.name)", .success)
         }
@@ -358,6 +439,11 @@ final class Transfers: ObservableObject {
             r.offer = id
         case .upload(let url):
             r.local = url.lastPathComponent
+        case .clipUp(let url):
+            r.local = url.lastPathComponent
+            r.clip = true
+        case .clipDown:
+            r.clip = true
         }
         return r
     }

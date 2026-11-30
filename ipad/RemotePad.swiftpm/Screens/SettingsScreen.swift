@@ -25,6 +25,7 @@ struct SettingsScreen: View {
                     ToggleRow(title: "Haptics", icon: "waveform", isOn: $store.data.settings.haptics)
                     ToggleRow(title: "Use iPad keyboard", detail: "Off uses RemotePad's own keyboard, which always shows up. Turn on to use the system keyboard or a hardware keyboard", icon: "keyboard", isOn: $systemKeyboard)
                     ToggleRow(title: "Keep screen on", detail: "Stops the phone sleeping while you use it as a remote", icon: "sun.max", isOn: $store.data.settings.keepScreenOn)
+                    ToggleRow(title: "Shake to find cursor", detail: "Shake this device to flash rings around the laptop's mouse pointer", icon: "scope", isOn: $store.data.settings.shakeToFind)
                 }
                 group("Appearance") {
                     NeuSegmented(items: ThemeMode.allCases, selection: $store.data.settings.theme, title: { $0.title })

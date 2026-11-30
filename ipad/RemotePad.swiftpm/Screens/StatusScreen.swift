@@ -8,6 +8,7 @@ struct StatusScreen: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
+                header
                 if let s = conn.stats {
                     gauges(s)
                     trends
@@ -18,7 +19,9 @@ struct StatusScreen: View {
                     EmptyState(icon: "cpu", title: "No live stats",
                                message: "Connect to a laptop to see CPU, memory, temperature and more.")
                 }
+                alertsCard
             }
+            .animation(.spring(response: 0.4, dampingFraction: 0.85), value: conn.alerts.count)
             .padding(.horizontal, 16)
             .padding(.bottom, 24)
             .frame(maxWidth: 1000)
@@ -28,6 +31,75 @@ struct StatusScreen: View {
         .onAppear { conn.subscribe("stats", true) }
         .onDisappear { conn.subscribe("stats", false) }
         .sheet(item: $share) { ShareSheet(url: $0.url) }
+    }
+
+    private var header: some View {
+        HStack(spacing: 12) {
+            Caption(conn.isConnected ? conn.displayName : "Status")
+            Spacer()
+            Button { conn.screenshot() } label: {
+                HStack(spacing: 8) {
+                    if conn.shooting {
+                        Spinner(size: 16)
+                    } else {
+                        Image(systemName: "camera.viewfinder")
+                    }
+                    Text("Screenshot")
+                }
+                .font(.label)
+                .padding(.horizontal, 16)
+                .frame(height: 40)
+            }
+            .buttonStyle(.neuCapsule(depth: 0.6))
+            .disabled(conn.shooting)
+            .accessibilityLabel("Take a laptop screenshot")
+        }
+        .padding(.horizontal, 4)
+    }
+
+    private var alertsCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Caption("Recent alerts")
+                Spacer()
+                if !conn.alerts.isEmpty {
+                    Button("Clear") {
+                        let old = conn.alerts
+                        withAnimation { conn.alerts = [] }
+                        conn.toasts.show("Alerts cleared", .info) { conn.alerts = old }
+                    }
+                    .font(.label)
+                    .foregroundStyle(p.on)
+                }
+            }
+            if conn.alerts.isEmpty {
+                Text("Low battery, overheating and finished downloads on the laptop show up here while RemotePad is connected.")
+                    .font(.footnote)
+                    .foregroundStyle(p.dim)
+            } else {
+                ForEach(conn.alerts) { a in
+                    HStack(alignment: .top, spacing: 12) {
+                        Image(systemName: a.icon)
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(a.kind == "download" ? p.good : (a.kind == "hot" ? p.bad : p.accent))
+                            .frame(width: 32, height: 32)
+                            .raised(Circle(), depth: 0.5)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(a.msg)
+                                .font(.system(.subheadline, design: .rounded))
+                                .foregroundStyle(p.text)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Text("\(Fmt.time(a.date)) · \(Fmt.ago(a.date))")
+                                .font(.caption2)
+                                .foregroundStyle(p.dim)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+                }
+            }
+        }
+        .card()
     }
 
     private var waiting: some View {

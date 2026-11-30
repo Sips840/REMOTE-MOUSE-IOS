@@ -125,6 +125,11 @@ struct Settings: Codable, Equatable {
     var clipAutoCopy = false
     var pasteAfterSend = false
     var powerDelay = 10
+    var shakeToFind = true
+    var laserSensitivity = 1.0
+    var laserPad = false
+    var presentBuzzMins = 5        // 0 = off
+    var presentTargetMins = 0      // 0 = no target
 }
 
 struct Bookmark: Codable, Identifiable, Hashable {
@@ -158,6 +163,7 @@ struct TransferRecord: Codable, Identifiable, Hashable {
     var remoteRoot: String?
     var remotePath: String?
     var offer: String?
+    var clip: Bool?           // image clipboard transfer, not a file
 }
 
 struct AppItem: Codable, Identifiable, Hashable {
@@ -234,6 +240,11 @@ extension Settings {
         clipAutoCopy = c.get(.clipAutoCopy, d.clipAutoCopy)
         pasteAfterSend = c.get(.pasteAfterSend, d.pasteAfterSend)
         powerDelay = c.get(.powerDelay, d.powerDelay)
+        shakeToFind = c.get(.shakeToFind, d.shakeToFind)
+        laserSensitivity = c.get(.laserSensitivity, d.laserSensitivity)
+        laserPad = c.get(.laserPad, d.laserPad)
+        presentBuzzMins = c.get(.presentBuzzMins, d.presentBuzzMins)
+        presentTargetMins = c.get(.presentTargetMins, d.presentTargetMins)
     }
 }
 
@@ -292,6 +303,20 @@ struct NowPlaying: Decodable, Equatable {
     var artist: String?
     var app: String?
     var playing: Bool?
+    var pos: Double?
+    var dur: Double?
+    var artId: String?
+}
+
+struct AudioDevice: Decodable, Hashable, Identifiable {
+    var id: String
+    var name: String
+    var isDefault: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case id, name
+        case isDefault = "default"
+    }
 }
 
 struct AudioInfo: Decodable, Equatable {
@@ -299,6 +324,7 @@ struct AudioInfo: Decodable, Equatable {
     var volume: Double?
     var muted: Bool?
     var outputs: [String]?
+    var devices: [AudioDevice]?
 }
 
 struct Monitor: Decodable, Hashable {
@@ -324,6 +350,7 @@ struct Info: Decodable {
     var media: NowPlaying?
 }
 
+// The base64 art is not decoded here; Connection turns it into AlbumArt once per artId.
 struct MediaState: Decodable, Equatable {
     var device: String?
     var volume: Double?
@@ -332,6 +359,51 @@ struct MediaState: Decodable, Equatable {
     var artist: String?
     var app: String?
     var playing: Bool?
+    var pos: Double?
+    var dur: Double?
+    var artId: String?
+    var at: Date?             // when pos was read, set locally so the bar can tick between pushes
+
+    // Position right now, ticking forward while playing.
+    func position(at now: Date) -> Double? {
+        guard let pos else { return nil }
+        var p = pos
+        if playing == true, let at { p += now.timeIntervalSince(at) }
+        if let dur, dur > 0 { p = min(p, dur) }
+        return max(0, p)
+    }
+}
+
+struct AlbumArt {
+    let id: String
+    let image: UIImage
+    let tint: UIColor?
+}
+
+struct MixItem: Identifiable {
+    let id: String
+    var name: String
+    var vol: Double
+    var muted: Bool
+    var peak: Double
+    var app: String?
+    var icon: UIImage?
+}
+
+struct LaptopAlert: Identifiable {
+    let id = UUID()
+    let kind: String
+    let msg: String
+    var date = Date()
+
+    var icon: String {
+        switch kind {
+        case "battery": return "battery.25"
+        case "hot": return "thermometer.sun.fill"
+        case "download": return "arrow.down.circle.fill"
+        default: return "bell.fill"
+        }
+    }
 }
 
 struct Disk: Decodable, Hashable {
@@ -385,6 +457,36 @@ struct WinItem: Identifiable {
     let icon: UIImage?
 }
 
+extension UIImage {
+    // Average colour from an 8x8 redraw; good enough for a glow. Washed out greys get nil.
+    var averageColor: UIColor? {
+        let side = 8
+        var px = [UInt8](repeating: 0, count: side * side * 4)
+        let ok: Bool = px.withUnsafeMutableBytes { raw in
+            guard let ctx = CGContext(data: raw.baseAddress, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+                  let cg = cgImage else { return false }
+            ctx.interpolationQuality = .medium
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: side, height: side))
+            return true
+        }
+        guard ok else { return nil }
+        var r = 0.0, g = 0.0, b = 0.0
+        for i in stride(from: 0, to: px.count, by: 4) {
+            r += Double(px[i])
+            g += Double(px[i + 1])
+            b += Double(px[i + 2])
+        }
+        let n = Double(side * side) * 255
+        let c = UIColor(red: r / n, green: g / n, blue: b / n, alpha: 1)
+        // Push saturation and brightness up so dull covers still give a visible tint.
+        var h: CGFloat = 0, s: CGFloat = 0, v: CGFloat = 0, a: CGFloat = 0
+        guard c.getHue(&h, saturation: &s, brightness: &v, alpha: &a) else { return c }
+        if s < 0.08 { return nil }
+        return UIColor(hue: h, saturation: min(1, s * 1.4 + 0.15), brightness: max(0.65, v), alpha: 1)
+    }
+}
+
 // MARK: - Formatting
 
 enum Fmt {
@@ -415,6 +517,19 @@ enum Fmt {
     static func day(_ date: Date = Date()) -> String {
         let f = DateFormatter()
         f.dateFormat = "yyyy-MM-dd"
+        return f.string(from: date)
+    }
+
+    // 3:07 or 1:02:09
+    static func clock(_ secs: Double) -> String {
+        let t = max(0, Int(secs.rounded(.down)))
+        let h = t / 3600, m = (t % 3600) / 60, s = t % 60
+        return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
+    }
+
+    static func time(_ date: Date) -> String {
+        let f = DateFormatter()
+        f.dateFormat = Calendar.current.isDateInToday(date) ? "HH:mm" : "d MMM HH:mm"
         return f.string(from: date)
     }
 

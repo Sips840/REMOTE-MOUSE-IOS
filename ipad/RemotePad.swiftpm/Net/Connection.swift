@@ -38,6 +38,13 @@ final class Connection: ObservableObject {
     @Published var pinLeft = 3
     @Published var pairBusy = false
     @Published var dragging = false
+    @Published private(set) var art: AlbumArt?
+    @Published var mix: [MixItem] = []
+    @Published var mixLoading = false
+    @Published var alerts: [LaptopAlert] = []
+    @Published var blanked = false
+    @Published var shooting = false
+    @Published var switchingOutput: String?
 
     let store: Store
     let toasts: Toasts
@@ -56,7 +63,7 @@ final class Connection: ObservableObject {
     private var lastRx = Date()
     private var pending: [String: (Reply) -> Void] = [:]
     private var rid = 0
-    private var topics: Set<String> = []
+    private var topicCount: [String: Int] = [:]
 
     private var moveAcc = CGPoint.zero
     private var scrollAcc = CGPoint.zero
@@ -65,6 +72,13 @@ final class Connection: ObservableObject {
     private var lastFlush = Date.distantPast
     private var volPending: Double?
     private var volQueued = false
+    private var mixPending: [String: Double] = [:]
+    private var mixQueued = false
+    private var mixEdits: [String: Date] = [:]
+    private var laserNext: CGPoint?
+    private var laserQueued = false
+    private var laserAt = Date.distantPast
+    private var offlineToastAt = Date.distantPast
 
     static let service = "_remotepad._tcp"
 
@@ -100,6 +114,9 @@ final class Connection: ObservableObject {
         stats = nil
         history = []
         media = nil
+        art = nil
+        mix = []
+        blanked = false
         windows = []
         if let cache = store.data.appCache[l.id.uuidString] {
             apps = cache.items
@@ -253,6 +270,11 @@ final class Connection: ObservableObject {
         pairBusy = false
         appsLoading = false
         windowsLoading = false
+        mixLoading = false
+        shooting = false
+        switchingOutput = nil
+        laserNext = nil
+        mixPending = [:]
         let cbs = pending
         pending = [:]
         for cb in cbs.values { cb(.fail("Disconnected")) }
@@ -368,7 +390,15 @@ final class Connection: ObservableObject {
                 info = i
                 if media == nil || media?.device == nil {
                     media = MediaState(device: i.audio?.device, volume: i.audio?.volume, muted: i.audio?.muted,
-                                       title: i.media?.title, artist: i.media?.artist, app: i.media?.app, playing: i.media?.playing)
+                                       title: i.media?.title, artist: i.media?.artist, app: i.media?.app, playing: i.media?.playing,
+                                       pos: i.media?.pos, dur: i.media?.dur, artId: i.media?.artId, at: Date())
+                }
+                // Art only comes once per artId per session, so take it from info too.
+                if let im = obj["media"] as? [String: Any] { updateArt(im) }
+                if let sw = switchingOutput, let dev = i.audio?.devices?.first(where: { $0.id == sw }), dev.isDefault == true {
+                    switchingOutput = nil
+                    media?.device = dev.name
+                    toasts.show("Sound now plays on \(dev.name)", .success)
                 }
             }
         case "stats":
@@ -378,7 +408,27 @@ final class Connection: ObservableObject {
                 if history.count > 120 { history.removeFirst(history.count - 120) }
             }
         case "media":
-            if let m = decode(MediaState.self, obj) { media = m }
+            if var m = decode(MediaState.self, obj) {
+                if m.pos != nil { m.at = Date() }
+                media = m
+                updateArt(obj)
+            }
+        case "mix":
+            parseMix(obj["items"] as? [[String: Any]] ?? [])
+            mixLoading = false
+        case "mix.levels":
+            if let lv = obj["levels"] as? [String: Any] { applyLevels(lv) }
+        case "alert":
+            let kind = obj["kind"] as? String ?? ""
+            let msg = obj["msg"] as? String ?? "Alert from \(displayName)"
+            alerts.insert(LaptopAlert(kind: kind, msg: msg), at: 0)
+            if alerts.count > 50 { alerts.removeLast(alerts.count - 50) }
+            if kind == "download" {
+                toasts.show(msg, .info)
+                Haptics.click()
+            } else {
+                toasts.show(msg, .warn)
+            }
         case "clip":
             if ref == nil, let s = obj["s"] as? String { clipPushed(s) }
         case "file.offer":
@@ -657,19 +707,207 @@ final class Connection: ObservableObject {
 
     // MARK: subscriptions
 
+    // Counted, so a screen appearing before the previous one's onDisappear doesn't drop a shared topic.
     func subscribe(_ topic: String, _ on: Bool) {
-        if on { topics.insert(topic) } else { topics.remove(topic) }
+        topicCount[topic] = max(0, (topicCount[topic] ?? 0) + (on ? 1 : -1))
         sendSub()
     }
 
     func sendSub() {
-        var all = topics
+        var all = Set(topicCount.filter { $0.value > 0 }.keys)
+        all.insert("alerts")
         if store.data.settings.clipAutoReceive { all.insert("clip") }
         send("sub", ["topics": Array(all).sorted()])
     }
 
     func refreshInfo() {
         send("info.get")
+    }
+
+    // MARK: now playing extras
+
+    func seek(_ pos: Double) {
+        let p = max(0, pos)
+        guard act("media.seek", ["pos": (p * 10).rounded() / 10]) else { return }
+        if media != nil {
+            media?.pos = p
+            media?.at = Date()
+        }
+    }
+
+    // The agent doesn't answer audio.set, so confirm by reading info back.
+    func setOutput(_ id: String) {
+        guard act("audio.set", ["id": id]) else { return }
+        switchingOutput = id
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            self?.refreshInfo()
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            guard let self, self.switchingOutput == id else { return }
+            self.switchingOutput = nil
+            self.toasts.show("The output didn't change. Is that device still connected?", .warn)
+        }
+    }
+
+    // Base64 art only arrives when artId changes; an equal artId without art keeps what we have.
+    private func updateArt(_ m: [String: Any]) {
+        guard let id = m["artId"] as? String, !id.isEmpty else {
+            art = nil
+            return
+        }
+        if let b64 = m["art"] as? String {
+            if art?.id == id { return }
+            if let d = Data(base64Encoded: b64, options: .ignoreUnknownCharacters), let img = UIImage(data: d) {
+                art = AlbumArt(id: id, image: img, tint: img.averageColor)
+            } else {
+                art = nil
+            }
+        } else if art?.id != id {
+            art = nil
+        }
+    }
+
+    // MARK: mixer
+
+    func loadMix() {
+        guard isConnected else { return }
+        mixLoading = true
+        request("mix.list", timeout: 10) { [weak self] r in
+            guard let self else { return }
+            self.mixLoading = false
+            if case .fail(let msg) = r { self.toasts.show("Couldn't read the mixer: \(msg)", .error) }
+        }
+    }
+
+    // Faders fire a lot; at most ~20 messages a second per channel.
+    func mixSet(_ id: String, _ v: Double) {
+        guard isConnected else { quietNotConnected(); return }
+        let v = min(1, max(0, v))
+        mixEdits[id] = Date()
+        if let i = mix.firstIndex(where: { $0.id == id }) { mix[i].vol = v }
+        mixPending[id] = v
+        guard !mixQueued else { return }
+        mixQueued = true
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 50_000_000)
+            guard let self else { return }
+            self.mixQueued = false
+            let all = self.mixPending
+            self.mixPending = [:]
+            for (id, v) in all {
+                self.send("mix.set", ["id": id, "v": (v * 100).rounded() / 100])
+            }
+        }
+    }
+
+    func mixMute(_ id: String, _ on: Bool) {
+        guard act("mix.mute", ["id": id, "on": on]) else { return }
+        mixEdits[id] = Date()
+        if let i = mix.firstIndex(where: { $0.id == id }) { mix[i].muted = on }
+    }
+
+    private func parseMix(_ list: [[String: Any]]) {
+        let now = Date()
+        var old: [String: MixItem] = [:]
+        for m in mix { old[m.id] = m }
+        var items = list.compactMap { d -> MixItem? in
+            guard let id = d["id"] as? String else { return nil }
+            let prev = old[id]
+            var icon = prev?.icon
+            if let b64 = d["icon"] as? String, let data = Data(base64Encoded: b64), let img = UIImage(data: data) { icon = img }
+            var it = MixItem(id: id, name: d["name"] as? String ?? prev?.name ?? id,
+                             vol: (d["vol"] as? NSNumber)?.doubleValue ?? prev?.vol ?? 0,
+                             muted: d["muted"] as? Bool ?? false,
+                             peak: (d["peak"] as? NSNumber)?.doubleValue ?? prev?.peak ?? 0,
+                             app: d["app"] as? String ?? prev?.app, icon: icon)
+            // The user is moving this one: their value wins until they've let go for a moment.
+            if let prev, let t = mixEdits[id], now.timeIntervalSince(t) < 0.8 {
+                it.vol = prev.vol
+                it.muted = prev.muted
+            }
+            return it
+        }
+        if let i = items.firstIndex(where: { $0.id == "master" }), i > 0 {
+            items.insert(items.remove(at: i), at: 0)
+        }
+        mix = items
+    }
+
+    // 10 times a second: touch only the peaks, publish once.
+    private func applyLevels(_ lv: [String: Any]) {
+        guard !mix.isEmpty else { return }
+        var m = mix
+        var changed = false
+        for i in m.indices {
+            guard let v = (lv[m[i].id] as? NSNumber)?.doubleValue else { continue }
+            if abs(m[i].peak - v) > 0.004 {
+                m[i].peak = v
+                changed = true
+            }
+        }
+        if changed { mix = m }
+    }
+
+    // MARK: presenting
+
+    // Up to ~60 moves a second; on:false always goes out straight away.
+    func laser(_ on: Bool, x: Double = 0.5, y: Double = 0.5) {
+        guard on else {
+            laserNext = nil
+            send("laser", ["on": false])
+            return
+        }
+        guard isConnected else { quietNotConnected(); return }
+        laserNext = CGPoint(x: min(1, max(0, x)), y: min(1, max(0, y)))
+        guard !laserQueued else { return }
+        let since = Date().timeIntervalSince(laserAt)
+        if since >= 1.0 / 60 {
+            flushLaser()
+            return
+        }
+        laserQueued = true
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64((1.0 / 60 - since) * 1_000_000_000))
+            guard let self else { return }
+            self.laserQueued = false
+            self.flushLaser()
+        }
+    }
+
+    private func flushLaser() {
+        guard let pt = laserNext else { return }
+        laserNext = nil
+        laserAt = Date()
+        send("laser", ["on": true, "x": (Double(pt.x) * 10000).rounded() / 10000, "y": (Double(pt.y) * 10000).rounded() / 10000])
+    }
+
+    func blank(_ on: Bool) {
+        guard act("blank", ["on": on]) else { return }
+        blanked = on
+    }
+
+    func findCursor() {
+        act("cursor.find")
+    }
+
+    // The PNG comes back as a normal file.offer, which Transfers picks up.
+    func screenshot() {
+        guard isConnected else { notConnected(); return }
+        shooting = true
+        request("screen.shot", timeout: 15) { [weak self] r in
+            guard let self else { return }
+            self.shooting = false
+            switch r {
+            case .ok: self.toasts.show("Screenshot taken, sending to this device", .success)
+            case .fail(let msg): self.toasts.show("Screenshot failed: \(msg)", .error)
+            }
+        }
+    }
+
+    private func quietNotConnected() {
+        guard Date().timeIntervalSince(offlineToastAt) > 2 else { return }
+        offlineToastAt = Date()
+        notConnected()
     }
 
     // MARK: apps and windows

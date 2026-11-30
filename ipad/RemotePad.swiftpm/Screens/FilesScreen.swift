@@ -104,7 +104,7 @@ struct SendFiles: View {
     @State private var preparing = 0
 
     private var recent: [TransferRecord] {
-        Array(store.data.transfers.filter { $0.dir == .up && $0.state == .done }.prefix(6))
+        Array(store.data.transfers.filter { $0.dir == .up && $0.state == .done && $0.clip != true }.prefix(6))
     }
 
     var body: some View {
@@ -121,6 +121,33 @@ struct SendFiles: View {
                     .buttonStyle(.neu(24))
                 }
                 .disabled(!conn.isConnected)
+                .opacity(conn.isConnected ? 1 : 0.5)
+
+                Button { conn.screenshot() } label: {
+                    HStack(spacing: 14) {
+                        ZStack {
+                            if conn.shooting {
+                                Spinner(size: 26)
+                            } else {
+                                Image(systemName: "camera.viewfinder")
+                                    .font(.system(size: 28, weight: .light))
+                                    .foregroundStyle(p.on)
+                                    .shadow(color: p.dark ? p.glow.opacity(0.6) : .clear, radius: 8)
+                            }
+                        }
+                        .frame(width: 44, height: 44)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Laptop screenshot").font(.system(.subheadline, design: .rounded).weight(.semibold)).foregroundStyle(p.text)
+                            Text("Captures every screen and sends the PNG to this device").font(.caption).foregroundStyle(p.dim)
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(p.dim)
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 16)
+                }
+                .buttonStyle(.neu(24))
+                .disabled(conn.shooting)
                 .opacity(conn.isConnected ? 1 : 0.5)
 
                 Text(conn.isConnected
@@ -518,7 +545,7 @@ struct TransferHistory: View {
         let local = transfers.localURL(r)
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
-                Image(systemName: r.state != .done ? "exclamationmark.circle" : (r.dir == .up ? "arrow.up.circle" : "arrow.down.circle"))
+                Image(systemName: r.state != .done ? "exclamationmark.circle" : (r.clip == true ? "photo.on.rectangle" : (r.dir == .up ? "arrow.up.circle" : "arrow.down.circle")))
                     .font(.system(size: 20))
                     .foregroundStyle(r.state != .done ? p.bad : (r.dir == .up ? p.accent : p.good))
                 VStack(alignment: .leading, spacing: 2) {
