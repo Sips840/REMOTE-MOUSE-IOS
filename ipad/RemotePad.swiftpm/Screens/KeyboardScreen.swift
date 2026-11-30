@@ -69,7 +69,7 @@ struct KeyboardScreen: View {
     @EnvironmentObject private var keys: KeyState
     @EnvironmentObject private var toasts: Toasts
 
-    enum Mode: String, CaseIterable { case live = "Live typing", compose = "Compose" }
+    enum Mode: String, CaseIterable { case live = "Live typing", compose = "Compose", snippets = "Snippets" }
     @State private var mode: Mode = .live
     @State private var focused = false
     @State private var typed: [Typed] = []
@@ -78,6 +78,10 @@ struct KeyboardScreen: View {
     @State private var altTask: Task<Void, Never>?
     @FocusState private var editorFocus: Bool
     @AppStorage("systemKeyboard") private var system = false
+    @AppStorage("snippetSort") private var byUse = false
+    @AppStorage("snippetsSeeded") private var snipSeeded = false
+    @State private var snipQuery = ""
+    @State private var editingSnippet: Snippet?
 
     private var typing: Bool { system ? focused : conn.isConnected }
 
@@ -96,9 +100,13 @@ struct KeyboardScreen: View {
                     editorFocus = system && m == .compose
                 }
 
-            if mode == .live { live } else { compose }
+            switch mode {
+            case .live: live
+            case .compose: compose
+            case .snippets: snippets
+            }
 
-            specialKeys
+            if mode != .snippets { specialKeys }
 
             if mode == .live && !system {
                 NeuKeyboard { k in
@@ -115,6 +123,17 @@ struct KeyboardScreen: View {
         }
         .padding(.bottom, 8)
         .animation(.spring(response: 0.4, dampingFraction: 0.85), value: mode)
+        .onAppear {
+            if !snipSeeded {
+                if store.data.snippets.isEmpty { store.data.snippets = Snippet.seeds() }
+                snipSeeded = true
+            }
+        }
+        .sheet(item: $editingSnippet) { s in
+            SnippetEditor(snippet: s, isNew: !store.data.snippets.contains { $0.id == s.id }) { saveSnippet($0) }
+                .environment(\.pal, p)
+                .presentationDetents([.large])
+        }
         .onDisappear {
             focused = false
             releaseAlt()
@@ -257,6 +276,153 @@ struct KeyboardScreen: View {
         store.data.draft = ""
     }
 
+    // MARK: snippets
+
+    private var shownSnippets: [Snippet] {
+        let q = snipQuery.trimmingCharacters(in: .whitespaces)
+        let list = q.isEmpty ? store.data.snippets : store.data.snippets.filter {
+            $0.title.localizedCaseInsensitiveContains(q) || $0.text.localizedCaseInsensitiveContains(q)
+        }
+        guard byUse else { return list }
+        return list.sorted { a, b in
+            a.uses != b.uses ? a.uses > b.uses : (a.lastUsed ?? .distantPast) > (b.lastUsed ?? .distantPast)
+        }
+    }
+
+    private var snippets: some View {
+        VStack(spacing: 12) {
+            HStack(spacing: 10) {
+                SearchField(prompt: "Search \(store.data.snippets.count) snippets", text: $snipQuery)
+                Button {
+                    byUse.toggle()
+                    Haptics.tick()
+                } label: {
+                    Image(systemName: byUse ? "flame.fill" : "list.bullet").font(.system(size: 15, weight: .semibold)).frame(width: 46, height: 46)
+                }
+                .buttonStyle(.neuCircle(active: byUse, depth: 0.7))
+                .accessibilityLabel(byUse ? "Sorted by most used" : "Sorted by your order")
+                Button { editingSnippet = Snippet() } label: {
+                    Image(systemName: "plus").font(.system(size: 15, weight: .bold)).frame(width: 46, height: 46)
+                }
+                .buttonStyle(.neuCircle(active: true, depth: 0.7))
+                .accessibilityLabel("New snippet")
+            }
+            .padding(.horizontal, 16)
+
+            if store.data.snippets.isEmpty {
+                EmptyState(icon: "text.badge.plus", title: "No snippets",
+                           message: "Save text you type often. Tap one to type it on the laptop.",
+                           action: "New snippet") { editingSnippet = Snippet() }
+                    .frame(maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 10) {
+                        if shownSnippets.isEmpty {
+                            Text("No snippet matches \"\(snipQuery)\".").font(.subheadline).foregroundStyle(p.dim).padding(.top, 20)
+                        }
+                        ForEach(shownSnippets) { s in snippetRow(s) }
+                        Text("Tap to type. Hold for more. {date}, {time} and {clipboard} get filled in.")
+                            .font(.caption)
+                            .foregroundStyle(p.dim)
+                            .multilineTextAlignment(.center)
+                            .padding(.top, 6)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 16)
+                }
+                .scrollIndicators(.hidden)
+            }
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    private func snippetRow(_ s: Snippet) -> some View {
+        Button { typeSnippet(s, enter: false) } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "text.quote")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(p.on)
+                    .frame(width: 28)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(s.title.isEmpty ? "Untitled" : s.title)
+                        .font(.system(.headline, design: .rounded))
+                        .foregroundStyle(p.text)
+                        .lineLimit(1)
+                    Text(s.text.replacingOccurrences(of: "\n", with: " "))
+                        .font(.footnote)
+                        .foregroundStyle(p.dim)
+                        .lineLimit(2)
+                }
+                Spacer(minLength: 6)
+                if s.uses > 0 {
+                    Text("\(s.uses)x").font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(p.dim)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .buttonStyle(.neu(18, depth: 0.7))
+        .contextMenu {
+            Button { typeSnippet(s, enter: false) } label: { Label("Type", systemImage: "keyboard") }
+            Button { typeSnippet(s, enter: true) } label: { Label("Type and press Enter", systemImage: "return") }
+            Button { editingSnippet = s } label: { Label("Edit", systemImage: "pencil") }
+            Button { duplicateSnippet(s) } label: { Label("Duplicate", systemImage: "plus.square.on.square") }
+            Button(role: .destructive) { deleteSnippet(s) } label: { Label("Delete", systemImage: "trash") }
+        }
+    }
+
+    private func typeSnippet(_ s: Snippet, enter: Bool) {
+        guard conn.isConnected else { conn.notConnected(); return }
+        let t = ActionRunner.fill(s.text)
+        guard !t.isEmpty else {
+            toasts.show(s.text.contains("{clipboard}") ? "This device's clipboard is empty" : "That snippet is empty", .warn)
+            return
+        }
+        conn.text(t)
+        if enter { conn.key("enter") }
+        Haptics.tap()
+        if let i = store.data.snippets.firstIndex(where: { $0.id == s.id }) {
+            store.data.snippets[i].uses += 1
+            store.data.snippets[i].lastUsed = Date()
+        }
+        toasts.show("Typed \(s.title.isEmpty ? "snippet" : s.title)", .success)
+    }
+
+    private func saveSnippet(_ s: Snippet) {
+        var s = s
+        if s.title.trimmingCharacters(in: .whitespaces).isEmpty {
+            s.title = String(s.text.replacingOccurrences(of: "\n", with: " ").prefix(30))
+        }
+        if let i = store.data.snippets.firstIndex(where: { $0.id == s.id }) {
+            store.data.snippets[i] = s
+            toasts.show("Saved \(s.title)", .success)
+        } else {
+            store.data.snippets.append(s)
+            toasts.show("Added \(s.title)", .success)
+        }
+    }
+
+    private func duplicateSnippet(_ s: Snippet) {
+        var c = s
+        c.id = UUID()
+        c.title = s.title + " copy"
+        c.uses = 0
+        c.lastUsed = nil
+        let i = store.data.snippets.firstIndex { $0.id == s.id } ?? (store.data.snippets.count - 1)
+        store.data.snippets.insert(c, at: min(i + 1, store.data.snippets.count))
+        toasts.show("Made a copy of \(s.title)", .success)
+    }
+
+    private func deleteSnippet(_ s: Snippet) {
+        guard let i = store.data.snippets.firstIndex(where: { $0.id == s.id }) else { return }
+        store.data.snippets.remove(at: i)
+        toasts.show("Deleted \(s.title.isEmpty ? "snippet" : s.title)", .info) {
+            guard !store.data.snippets.contains(where: { $0.id == s.id }) else { return }
+            store.data.snippets.insert(s, at: min(i, store.data.snippets.count))
+        }
+    }
+
     // MARK: special keys
 
     private var specialKeys: some View {
@@ -377,5 +543,76 @@ struct ModChip: View {
         .buttonStyle(.neu(12, active: l != .off, depth: 0.7))
         .accessibilityLabel(mod)
         .accessibilityValue(l == .off ? "off" : (l == .once ? "next key" : "locked"))
+    }
+}
+
+@MainActor
+struct SnippetEditor: View {
+    @Environment(\.pal) private var p
+    @Environment(\.dismiss) private var dismiss
+    @State var snippet: Snippet
+    let isNew: Bool
+    let save: (Snippet) -> Void
+
+    private var valid: Bool { !snippet.text.isEmpty }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Button("Cancel") { dismiss() }.font(.label).foregroundStyle(p.dim)
+                Spacer()
+                Text(isNew ? "New snippet" : "Edit snippet").font(.system(.headline, design: .rounded)).foregroundStyle(p.text)
+                Spacer()
+                Button("Save") {
+                    save(snippet)
+                    dismiss()
+                }
+                .font(.label)
+                .padding(.horizontal, 16)
+                .frame(height: 36)
+                .buttonStyle(.neuCapsule(active: valid, depth: 0.6))
+                .disabled(!valid)
+            }
+            Caption("Title")
+            KeyField(prompt: "Leave empty to use the start of the text", text: $snippet.title)
+                .padding(.horizontal, 16)
+                .frame(height: 46)
+                .well(Capsule())
+            Caption("Text")
+            KeyField(prompt: "What gets typed on the laptop", text: $snippet.text, multiline: true)
+                .font(.system(.body, design: .rounded))
+                .frame(minHeight: 140)
+                .padding(16)
+                .well(18)
+            HStack(spacing: 8) {
+                ForEach(["{date}", "{time}", "{clipboard}"], id: \.self) { t in
+                    Button(t) {
+                        snippet.text += t
+                        Haptics.tick()
+                    }
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 10)
+                    .frame(height: 30)
+                    .buttonStyle(.neuCapsule(depth: 0.5))
+                }
+            }
+            Text("{date} and {time} are filled in when you tap it, {clipboard} is this device's clipboard.")
+                .font(.footnote)
+                .foregroundStyle(p.dim)
+            if snippet.text.contains("{") {
+                Caption("Preview")
+                Text(ActionRunner.fill(snippet.text))
+                    .font(.subheadline)
+                    .foregroundStyle(p.text)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+                    .well(14)
+            }
+            Spacer()
+        }
+        .padding(20)
+        .frame(maxWidth: 720)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(p.bg.ignoresSafeArea())
     }
 }
