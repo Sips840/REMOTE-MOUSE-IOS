@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization.Metadata;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
@@ -21,7 +22,13 @@ class Session
     const long PairedIdleMs = 30_000;    // phone pings every 5s
     const long UnpairedIdleMs = 300_000; // leave time to type the PIN
 
-    public static readonly JsonSerializerOptions JsonOpts = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    // Resolver set and frozen up front: left to .NET, it is filled in lazily on first use, and many threads sending
+    // at once (mix.levels every 100 ms) can catch it half done and throw "must specify a TypeInfoResolver".
+    public static readonly JsonSerializerOptions JsonOpts = Config.Frozen(new()
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver(),
+    });
 
     // Handled in order on the read loop; everything else runs on the thread pool so a slow
     // app list or WMI query doesn't stall the cursor.
@@ -649,9 +656,23 @@ class Session
         }
     }
 
+    // One JSON line. Written straight to a Utf8JsonWriter (only the encoder matters) so serializer options and
+    // their type resolver never get involved; ToJsonString(options) threw "must specify a TypeInfoResolver" on
+    // some Windows machines.
+    public static byte[] Line(JsonNode o)
+    {
+        using var ms = new MemoryStream();
+        using (var w = new Utf8JsonWriter(ms, new JsonWriterOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
+        {
+            o.WriteTo(w);
+        }
+        ms.WriteByte((byte)'\n');
+        return ms.ToArray();
+    }
+
     public void Send(JsonObject o)
     {
-        var bytes = Encoding.UTF8.GetBytes(o.ToJsonString(JsonOpts) + "\n");
+        var bytes = Line(o);
         lock (sendLock)
         {
             if (closed) return;

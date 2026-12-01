@@ -300,7 +300,7 @@ class DataServer
     static async Task Send(NetworkStream stream, CancellationTokenSource timer, JsonObject o)
     {
         timer.CancelAfter(idle);
-        await stream.WriteAsync(Encoding.UTF8.GetBytes(o.ToJsonString(Session.JsonOpts) + "\n"), timer.Token);
+        await stream.WriteAsync(Session.Line(o), timer.Token);
     }
 
     static async Task TrySend(NetworkStream stream, CancellationTokenSource timer, string msg)

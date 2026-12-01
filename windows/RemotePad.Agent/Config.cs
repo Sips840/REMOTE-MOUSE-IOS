@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization.Metadata;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -25,11 +26,18 @@ class Config
     public static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RemotePad");
     static string FilePath => Path.Combine(Dir, "config.json");
 
-    public static readonly JsonSerializerOptions Json = new()
+    public static readonly JsonSerializerOptions Json = Frozen(new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         WriteIndented = true,
-    };
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver(),
+    });
+
+    public static JsonSerializerOptions Frozen(JsonSerializerOptions o)
+    {
+        o.MakeReadOnly();
+        return o;
+    }
 
     public static Config Current { get; private set; } = new();
     static readonly object gate = new();
