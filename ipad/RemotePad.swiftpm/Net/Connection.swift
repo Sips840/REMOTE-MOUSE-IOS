@@ -26,6 +26,7 @@ final class Connection: ObservableObject {
     @Published private(set) var os: String?
 
     @Published var info: Info?
+    @Published var infoError: String?
     @Published var stats: Stats?
     @Published var history: [Sample] = []
     @Published var media: MediaState?
@@ -386,8 +387,11 @@ final class Connection: ObservableObject {
             }
             windowsLoading = false
         case "info":
-            if let i = decode(Info.self, obj) {
+            let decoded = decode(Info.self, obj)
+            if decoded == nil { infoError = "The laptop's info arrived in a format this app can't read. Update the agent on the laptop." }
+            if let i = decoded {
                 info = i
+                infoError = nil
                 if media == nil || media?.device == nil {
                     media = MediaState(device: i.audio?.device, volume: i.audio?.volume, muted: i.audio?.muted,
                                        title: i.media?.title, artist: i.media?.artist, app: i.media?.app, playing: i.media?.playing,
@@ -462,7 +466,7 @@ final class Connection: ObservableObject {
         Haptics.success()
         startPing()
         sendSub()
-        send("info.get")
+        refreshInfo()
     }
 
     // Saves or updates the laptop we just reached; returns its id (may merge into an existing record).
@@ -720,8 +724,14 @@ final class Connection: ObservableObject {
         send("sub", ["topics": Array(all).sorted()])
     }
 
+    // Asked with a request id so a failure comes back here instead of the card spinning forever.
     func refreshInfo() {
-        send("info.get")
+        guard isConnected else { return }
+        infoError = nil
+        request("info.get", timeout: 12) { [weak self] r in
+            guard let self else { return }
+            if case .fail(let msg) = r { self.infoError = msg }
+        }
     }
 
     // MARK: now playing extras

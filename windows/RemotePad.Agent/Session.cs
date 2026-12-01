@@ -478,32 +478,59 @@ class Session
         return NoReply;
     }
 
+    // Every part is read on its own: one broken piece (a flaky audio driver, WMI, a media app) must not
+    // stop the whole info reply, otherwise the phone waits forever on "Reading laptop info".
     async Task<JsonObject> Info()
     {
-        var (device, volume, muted) = Audio.State();
+        var audio = new JsonObject();
+        Part("audio state", () =>
+        {
+            var (device, volume, muted) = Audio.State();
+            audio["device"] = device;
+            audio["volume"] = volume;
+            audio["muted"] = muted;
+        });
+        Part("audio outputs", () => audio["outputs"] = Audio.Outputs());
+        Part("audio devices", () => audio["devices"] = Audio.Devices());
+
         JsonObject? media = null;
-        if (await Audio.Playing() is NowPlaying np)
+        try
         {
-            media = new JsonObject { ["title"] = np.Title, ["artist"] = np.Artist, ["app"] = np.App, ["playing"] = np.Playing };
-            Audio.Extras(media, np);
-        }
-        return new JsonObject
-        {
-            ["t"] = "info",
-            ["host"] = Environment.MachineName,
-            ["os"] = SysInfo.OsName,
-            ["user"] = Environment.UserName,
-            ["cpu"] = SysInfo.CpuName,
-            ["cores"] = SysInfo.Cores,
-            ["ram"] = SysInfo.RamTotal,
-            ["audio"] = new JsonObject
+            if (await Audio.Playing() is NowPlaying np)
             {
-                ["device"] = device, ["volume"] = volume, ["muted"] = muted, ["outputs"] = Audio.Outputs(), ["devices"] = Audio.Devices(),
-            },
-            ["monitors"] = Display.Monitors(),
-            ["brightness"] = Display.Brightness(),
-            ["media"] = WithArt(media),
-        };
+                media = new JsonObject { ["title"] = np.Title, ["artist"] = np.Artist, ["app"] = np.App, ["playing"] = np.Playing };
+                Audio.Extras(media, np);
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"Info: now playing failed: {ex.Message}");
+        }
+
+        var o = new JsonObject { ["t"] = "info", ["host"] = Environment.MachineName, ["user"] = Environment.UserName, ["audio"] = audio };
+        Part("os", () => o["os"] = SysInfo.OsName);
+        Part("cpu", () =>
+        {
+            o["cpu"] = SysInfo.CpuName;
+            o["cores"] = SysInfo.Cores;
+            o["ram"] = SysInfo.RamTotal;
+        });
+        Part("monitors", () => o["monitors"] = Display.Monitors());
+        Part("brightness", () => o["brightness"] = Display.Brightness());
+        Part("media", () => o["media"] = WithArt(media));
+        return o;
+    }
+
+    static void Part(string what, Action read)
+    {
+        try
+        {
+            read();
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"Info: {what} failed: {ex.GetType().Name}: {ex.Message}");
+        }
     }
 
     // `art` only rides along when the artId differs from the last one this session was sent.

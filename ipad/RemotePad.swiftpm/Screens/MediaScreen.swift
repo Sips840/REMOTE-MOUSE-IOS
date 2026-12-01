@@ -297,6 +297,18 @@ struct MediaScreen: View {
                 }
                 .font(.label)
                 .foregroundStyle(p.on)
+            } else if conn.isConnected, let err = conn.infoError {
+                VStack(alignment: .leading, spacing: 10) {
+                    Label("Couldn't read the laptop's info", systemImage: "exclamationmark.triangle")
+                        .font(.system(.subheadline, design: .rounded).weight(.semibold))
+                        .foregroundStyle(p.bad)
+                    Text(err).font(.caption).foregroundStyle(p.dim).fixedSize(horizontal: false, vertical: true)
+                    Button("Try again") { conn.refreshInfo(); Haptics.tap() }
+                        .font(.label)
+                        .padding(.horizontal, 16)
+                        .frame(height: 36)
+                        .buttonStyle(.neuCapsule(active: true, depth: 0.6))
+                }
             } else if conn.isConnected {
                 HStack(spacing: 12) { Spinner(size: 22); Text("Reading laptop info...").font(.subheadline).foregroundStyle(p.dim) }
             } else {

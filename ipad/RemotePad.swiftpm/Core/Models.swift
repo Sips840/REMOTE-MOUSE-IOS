@@ -325,6 +325,20 @@ struct AudioInfo: Decodable, Equatable {
     var muted: Bool?
     var outputs: [String]?
     var devices: [AudioDevice]?
+
+    enum CodingKeys: String, CodingKey { case device, volume, muted, outputs, devices }
+}
+
+// Field by field, so one odd value from the laptop can't throw the whole thing away.
+extension AudioInfo {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        device = try? c.decodeIfPresent(String.self, forKey: .device)
+        volume = try? c.decodeIfPresent(Double.self, forKey: .volume)
+        muted = try? c.decodeIfPresent(Bool.self, forKey: .muted)
+        outputs = try? c.decodeIfPresent([String].self, forKey: .outputs)
+        devices = try? c.decodeIfPresent([AudioDevice].self, forKey: .devices)
+    }
 }
 
 struct Monitor: Decodable, Hashable {
@@ -348,6 +362,24 @@ struct Info: Decodable {
     var monitors: [Monitor]?
     var brightness: Double?
     var media: NowPlaying?
+
+    enum CodingKeys: String, CodingKey { case host, os, user, cpu, cores, ram, audio, monitors, brightness, media }
+}
+
+extension Info {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        host = (try? c.decodeIfPresent(String.self, forKey: .host)) ?? "Laptop"
+        os = try? c.decodeIfPresent(String.self, forKey: .os)
+        user = try? c.decodeIfPresent(String.self, forKey: .user)
+        cpu = try? c.decodeIfPresent(String.self, forKey: .cpu)
+        cores = try? c.decodeIfPresent(Int.self, forKey: .cores)
+        ram = try? c.decodeIfPresent(Double.self, forKey: .ram)
+        audio = try? c.decodeIfPresent(AudioInfo.self, forKey: .audio)
+        monitors = try? c.decodeIfPresent([Monitor].self, forKey: .monitors)
+        brightness = try? c.decodeIfPresent(Double.self, forKey: .brightness)
+        media = try? c.decodeIfPresent(NowPlaying.self, forKey: .media)
+    }
 }
 
 // The base64 art is not decoded here; Connection turns it into AlbumArt once per artId.
