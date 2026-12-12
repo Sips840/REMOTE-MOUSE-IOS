@@ -110,6 +110,7 @@ class Session
                 Log.Warn($"Couldn't release held keys: {ex.Message}");
             }
             server.Gone(this);
+            Tray.Left(this);
             await ticker;
             client.Dispose();
             Log.Say(paired ? $"{name} disconnected" : $"{peer} disconnected");
@@ -286,7 +287,7 @@ class Session
 
             case "audio.set":
                 var output = Audio.SetDefault(Str(m, "id"));
-                Log.Say($"Audio output switched to {output}", ConsoleColor.Cyan);
+                Log.Say($"Audio output switched to {output}");
                 PushMediaSoon(info: true);
                 return Ok($"Playing on {output}");
 
@@ -299,7 +300,7 @@ class Session
             case "blank":
                 var blank = Bool(m, "on");
                 Overlay.Blank(blank);
-                Log.Say(blank ? $"{name} blanked the screen (Esc on the laptop brings it back)" : "Screen unblanked", ConsoleColor.Cyan);
+                Log.Say(blank ? $"{name} blanked the screen (Esc on the laptop brings it back)" : "Screen unblanked");
                 return null;
             case "screen.shot":
                 return Shot(m["monitor"] == null ? null : (int)Num(m, "monitor"), rid);
@@ -316,7 +317,7 @@ class Session
                 return new JsonObject { ["t"] = "apps", ["items"] = items, ["updated"] = cat.Updated.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ") };
             case "apps.launch":
                 var launched = await Apps.Launch(Str(m, "id"));
-                Log.Say($"Launching {launched.Name}", ConsoleColor.Cyan);
+                Log.Say($"Launching {launched.Name}");
                 return Ok($"Opening {launched.Name}");
 
             case "win.list": return new JsonObject { ["t"] = "windows", ["items"] = WinList.List() };
@@ -331,7 +332,7 @@ class Session
 
             case "url.open":
                 var url = OpenUrl(Str(m, "u"));
-                Log.Say($"Opening {url}", ConsoleColor.Cyan);
+                Log.Say($"Opening {url}");
                 return Ok();
 
             case "clip.set":
@@ -353,7 +354,7 @@ class Session
                 Log.Info($"Showing {Files.Reveal(Str(m, "root"), Str(m, "path"))} in Explorer");
                 return Ok();
             case "file.open":
-                Log.Say($"Opening {Files.Open(Str(m, "root"), Str(m, "path"))}", ConsoleColor.Cyan);
+                Log.Say($"Opening {Files.Open(Str(m, "root"), Str(m, "path"))}");
                 return Ok();
 
             case "power":
@@ -380,7 +381,8 @@ class Session
             pin = null;
             Config.Touch(d, name);
             server.Promote(this);
-            Log.Say($"{name} connected from {peer}", ConsoleColor.Green);
+            Log.Say($"{name} connected from {peer}");
+            Tray.Paired(this);
         }
         else if (!paired)
         {
@@ -404,14 +406,8 @@ class Session
 
     void ShowPin()
     {
-        var line = $"|   PIN for {name}:  {pin}   |";
-        var bar = "+" + new string('-', line.Length - 2) + "+";
-        Log.Raw("");
-        Log.Raw("  " + bar, ConsoleColor.Yellow);
-        Log.Raw("  " + line, ConsoleColor.Yellow);
-        Log.Raw("  " + bar, ConsoleColor.Yellow);
-        Log.Raw("");
-        Log.Info($"Pairing requested by {name} ({peer}), PIN shown on the console");
+        Log.Say($"Pairing requested by {name} ({peer}), PIN {pin}");
+        Tray.PinAsked(this, pin!);
     }
 
     JsonObject Pair(JsonObject m)
@@ -431,7 +427,8 @@ class Session
             paired = true;
             pin = null;
             server.Promote(this);
-            Log.Say($"Paired with {name} ({peer})", ConsoleColor.Green);
+            Log.Say($"Paired with {name} ({peer})");
+            Tray.Paired(this);
             return new JsonObject { ["t"] = "pair.ok", ["token"] = token };
         }
 
@@ -481,7 +478,7 @@ class Session
         if (rid != null) ok["ref"] = rid.DeepClone();
         Send(ok);
         Offers.Add(new Offer(Guid.NewGuid().ToString("N"), info.FullName, info.Name, info.Length, DateTime.UtcNow), server);
-        Log.Say($"Screenshot {info.Name} ({Files.Size(info.Length)}) sent to {name}", ConsoleColor.Cyan);
+        Log.Say($"Screenshot {info.Name} ({Files.Size(info.Length)}) sent to {name}");
         return NoReply;
     }
 

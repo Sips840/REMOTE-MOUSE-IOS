@@ -1,8 +1,97 @@
 # RemotePad agent (Windows)
 
-The laptop side of RemotePad. A .NET 8 console app that listens on TCP 50505 (and 50506 for file transfer),
-advertises itself over mDNS (`_remotepad._tcp`) and turns messages from the phone into mouse, keyboard, media,
-clipboard, power and app launch actions, moves files both ways, and does the presentation and mixer extras of v2.2. The wire protocol is in [../PROTOCOL.md](../PROTOCOL.md).
+The laptop side of RemotePad: `RemotePad.exe`, a .NET 8 tray app that listens on TCP 50505 (and 50506 for file
+transfer), advertises itself over mDNS (`_remotepad._tcp`) and turns messages from the phone into mouse, keyboard,
+media, clipboard, power and app launch actions, moves files both ways, and does the presentation and mixer extras of
+v2.2. The wire protocol is in [../PROTOCOL.md](../PROTOCOL.md).
+
+## Install
+
+1. Download `RemotePad.exe`.
+2. Double click it and choose **Install**.
+
+That's it. RemotePad copies itself to `%LOCALAPPDATA%\Programs\RemotePad\RemotePad.exe` (no admin rights needed),
+adds a Start menu shortcut, starts with Windows from then on and puts itself in Explorer's Send to menu. It then
+offers to let phones through Windows Firewall on home and work networks; Windows asks for permission once for that.
+Say no and Windows shows its own firewall question when RemotePad starts; choose Allow for private networks.
+
+**Just run this once** starts it from where it is without installing anything.
+
+The published exe is framework dependent: it needs the
+[.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0) (x64). If it's missing, Windows says so
+on start and links to the download. A self contained build (see Build) runs without it but is much bigger.
+
+The first time a phone connects, a small window with a 6 digit PIN pops up in the bottom right corner (it doesn't
+take the keyboard away from a game); type the PIN on the phone. After that the phone keeps a token and reconnects
+without a PIN. The PIN is also in the log.
+
+## The tray icon
+
+RemotePad has no window of its own; it lives in the notification area (click the ^ arrow if Windows hides it).
+Hovering shows whether a phone is connected. Double click it for the About window: status, the address to type on
+the phone if it doesn't find the PC, ports and folders. Right click for the menu:
+
+| item | what it does |
+|---|---|
+| Connected: *phone* / Waiting for your phone | status |
+| This PC: *address* port *n* | the manual IP for the phone |
+| Show pairing PIN | brings the PIN window back while a phone is waiting to pair |
+| Open received files | `Downloads\RemotePad`, where uploads from the phone land |
+| Open screenshots | screenshots taken from the phone |
+| Open log | today's log in the default text editor |
+| Start with Windows | ticked when RemotePad starts at login; click to switch |
+| Allow through firewall... | adds the firewall rule again (asks Windows for permission) |
+| Forget paired phones... | every phone has to pair again with a PIN; the connected one is disconnected |
+| About RemotePad | version, address, ports, folders |
+| Uninstall... | see below |
+| Quit | stops RemotePad until the next login or until you start it again |
+
+Notifications: when a phone connects (the first time per run, and after it was gone for more than a minute, not on
+every quick reconnect), when a phone asks to pair, when a file arrives from the phone (click it to open the folder),
+after Send to, and a firewall hint if no phone has connected a minute after a fresh install.
+
+Starting RemotePad again while it's running (Start menu, double click) just shows "RemotePad is already running in
+the tray"; there is only ever one.
+
+## Updating
+
+Double click the new `RemotePad.exe` and choose **Update**. It asks the running RemotePad to quit, copies itself over
+the installed one and starts it. Settings and paired phones live in `%APPDATA%\RemotePad` and stay as they are, so
+phones stay paired.
+
+Coming from 1.2 or older (`RemotePad.Agent.exe` in a console window): close that console first, then install as
+above. The install replaces the old start at login entry and the Send to shortcut; you can delete the old folder.
+
+## Uninstalling
+
+Tray menu, **Uninstall...**. It removes the start at login entry, the Start menu and Send to shortcuts and the
+firewall rule (Windows asks for permission; saying no leaves the rule, which is harmless), quits, and deletes
+`%LOCALAPPDATA%\Programs\RemotePad` a couple of seconds later. Tick **Also delete settings and paired phones** to
+remove `%APPDATA%\RemotePad` too. Files received from the phone in `Downloads\RemotePad` are never deleted.
+
+## Portable mode
+
+`RemotePad.exe --portable` runs from wherever it is without offering to install. Everything works the same; the
+tray menu's Start with Windows then points at that copy. Settings are still in `%APPDATA%\RemotePad`.
+
+## Flags
+
+Mostly for scripts and troubleshooting; a normal install needs none of them. Flags that only change something and
+exit show the result in a small message box.
+
+| flag | what it does |
+|---|---|
+| `--portable` | run from where it is, no install offer |
+| `--tray-quiet` | start without the "RemotePad is running" notification (the start at login entry uses it) |
+| `--port <n>` | listen on another port. Saved to `config.json`, so later runs use it too. File transfer uses `<n> + 1` |
+| `--forget-all` | forget every paired phone, then keep running (phones have to pair again) |
+| `--startup on` | start RemotePad when you log in (HKCU Run key, value `RemotePad`, with `--tray-quiet`), then exit |
+| `--startup off` | remove that again, then exit |
+| `--sendto on` | add RemotePad to Explorer's Send to menu (the default), then exit |
+| `--sendto off` | remove it from Send to and stop RemotePad from adding it back on start, then exit |
+| `--send <file> ...` | used by the Send to shortcut: hands the files to the running RemotePad, which offers them to the phone |
+
+`--installed` is internal: the installer passes it to the first start of the installed copy.
 
 ## Build
 
@@ -12,35 +101,15 @@ lack the WindowsDesktop pieces and fail with `Microsoft.NET.Sdk.WindowsDesktop.t
 ```
 cd windows/RemotePad.Agent
 dotnet build
-dotnet publish -c Release -r win-x64 --self-contained false -o publish
+dotnet publish -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=none -o publish
 ```
 
-`publish\RemotePad.Agent.exe` needs the .NET 8 Desktop Runtime on the laptop. For a single folder that runs without
-it, use `--self-contained true` instead (bigger).
+That gives one file, `publish\RemotePad.exe`, which needs the .NET 8 Desktop Runtime. Use `--self-contained true`
+instead for one that runs without it (much bigger). Version, product name and icon come from
+`RemotePad.Agent.csproj` and `app.ico`. The icon is a placeholder made by `windows/tools/make_icon.py`
+(Python + Pillow); replace `app.ico` with the real one when there is one.
 
-## Run
-
-```
-publish\RemotePad.Agent.exe
-```
-
-The console shows the addresses and port to type into the phone if discovery doesn't work. The first time a phone
-connects, a 6 digit PIN appears in a box; type it on the phone. After that the phone keeps a token and reconnects
-without a PIN.
-
-Flags:
-
-| flag | what it does |
-|---|---|
-| `--port <n>` | listen on another port. Saved to `config.json`, so later runs use it too. File transfer uses `<n> + 1` |
-| `--forget-all` | forget every paired phone, then keep running (phones have to pair again) |
-| `--startup on` | start the agent when you log in (HKCU Run key, value `RemotePad`), then exit |
-| `--startup off` | remove that again, then exit |
-| `--sendto on` | add RemotePad to Explorer's Send to menu (the default), then exit |
-| `--sendto off` | remove it from Send to and stop the agent from adding it back on start, then exit |
-| `--send <file> ...` | used by the Send to shortcut: hands the files to the running agent, which offers them to the phone |
-
-Ctrl+C quits; the connected phone gets a `bye` first.
+Running a build straight from `bin\` offers to install it like a download would; add `--portable` while developing.
 
 ## File transfer
 
@@ -61,11 +130,16 @@ port + 1), authenticated with the same pairing token.
 
 ### Send to > RemotePad
 
-Every normal start makes sure `%APPDATA%\Microsoft\Windows\SendTo\RemotePad.lnk` exists and points at this exe
-with `--send`. In Explorer, right click files, Send to, RemotePad: a small console window says how many files went
-to the phone, and the phone gets a `file.offer` for each one. If no phone is connected the offers wait up to an hour
-and are sent as soon as one pairs or reconnects. Folders are skipped. The agent has to be running; `--send` never
-starts a second one, it talks to the running agent over the `RemotePad.Send` named pipe.
+Installing, and every normal start of the installed copy, makes sure
+`%APPDATA%\Microsoft\Windows\SendTo\RemotePad.lnk` exists and points at `RemotePad.exe --send` (a portable run only
+does that when RemotePad isn't installed). In Explorer, right click files, Send to, RemotePad: a tray notification
+says how many files went to the phone, and the phone gets a `file.offer` for each one. If no phone is connected the
+offers wait up to an hour and are sent as soon as one pairs or reconnects. Folders are skipped. RemotePad has to be
+running (a message box says so if it isn't); `--send` never starts a second one, it talks to the running RemotePad
+over the `RemotePad.Send` named pipe.
+
+The same pipe takes two control lines from another `RemotePad.exe`: `::quit` (used by Update) and `::show` (a second
+start). A line starting with `::` is never treated as a file path. The pipe only accepts the same Windows user.
 
 `--sendto off` removes the shortcut and remembers that in `config.json`; `--sendto on` brings it back.
 
@@ -127,24 +201,30 @@ A `get` with `"clip": true` returns the clipboard image as `clipboard.png`, or a
 
 ## Firewall
 
-On first run Windows asks whether to allow RemotePad.Agent on networks. Allow **Private**. If you missed the prompt or
-the phone can't connect or file transfer fails:
+Install offers to add the rule, and the tray menu's **Allow through firewall...** does it again at any time. Both run,
+elevated (one UAC prompt):
+
+```
+netsh advfirewall firewall delete rule name=RemotePad
+netsh advfirewall firewall add rule name=RemotePad dir=in action=allow program="<path to RemotePad.exe>" enable=yes profile=private,domain
+```
+
+A program rule covers every port RemotePad listens on (TCP 50505 and 50506, UDP 5353 for mDNS) on private and domain
+networks, not public ones. If you declined, Windows asks by itself when RemotePad starts; allow **Private**. If the
+phone still can't connect or file transfer fails:
 
 - Make sure the Wi-Fi network is set to Private (Settings, Network, your Wi-Fi, Network profile type).
-- Windows Defender Firewall, Allow an app through firewall, tick RemotePad.Agent for Private.
-- Or from an admin terminal:
-  ```
-  netsh advfirewall firewall add rule name="RemotePad" dir=in action=allow protocol=TCP localport=50505,50506 profile=private
-  netsh advfirewall firewall add rule name="RemotePad mDNS" dir=in action=allow protocol=UDP localport=5353 profile=private
-  ```
+- Windows Defender Firewall, Allow an app through firewall, tick RemotePad for Private.
 
-The agent prints a reminder if nobody has connected within 60 seconds.
+The log gets a reminder if nobody has connected within 60 seconds, and right after a fresh install a notification
+offers the firewall step too.
 
 ## Admin and UIPI
 
 Windows blocks input from a normal process into elevated windows (Task Manager, installers, admin terminals, some
 games' launchers). If the cursor stops responding over one of those, that's UIPI, not a bug. Run the agent as
-administrator if you need to control them. The console mentions this on start when it isn't elevated.
+administrator if you need to control them (right click RemotePad in the Start menu, More, Run as administrator,
+after quitting the one in the tray). The log mentions it on start when it isn't elevated.
 
 ## Temperature
 
@@ -176,7 +256,7 @@ ncat 192.168.1.20 50505
 {"t":"hello","name":"ncat","v":2}
 ```
 
-The agent answers with `welcome ... "paired":false` and shows a PIN on its console. Then:
+The agent answers with `welcome ... "paired":false` and pops up the PIN window. Then:
 
 ```
 {"t":"pair","pin":"123456"}
@@ -236,16 +316,19 @@ Uploading needs the exact byte count in the header, so it's easier from a script
 ## Troubleshooting
 
 - **Phone doesn't find the laptop**: mDNS is often blocked by the firewall or by guest / "client isolation" Wi-Fi.
-  Use the manual IP printed on the console. If the console says mDNS advertising failed, manual IP still works.
+  Use the manual IP from the tray menu or the About window. If the log says mDNS advertising failed, manual IP still
+  works.
 - **Can't connect with the manual IP either**: firewall (see above), wrong network profile, or the phone is on a
   different network (guest Wi-Fi, mobile data, VPN).
-- **"Port 50505 is already in use"**: another agent is running (look for RemotePad.Agent in Task Manager) or pick another port
-  with `--port`.
-- **Control works but files don't**: port 50506 is blocked by the firewall (see above), or the console said file
-  transfer is off because 50506 is taken by something else; `--port` moves both.
-- **Send to says RemotePad isn't running**: start the agent first; Send to only hands files to a running agent.
-- **No RemotePad in Send to**: check the console for "Couldn't add RemotePad to Explorer's Send to menu", run once
-  with `--sendto on`, and make sure you're running the published `RemotePad.Agent.exe` (not `dotnet run`).
+- **"Port 50505 is already in use"**: an older RemotePad is still running (look for RemotePad.Agent in Task Manager,
+  or a console window) or another program has the port; quit it or pick another port with `--port`.
+- **Control works but files don't**: port 50506 is blocked by the firewall (see above), or the log says file
+  transfer is off because 50506 is taken by something else (the About window then says "file transfer off");
+  `--port` moves both.
+- **Send to says RemotePad isn't running**: start it from the Start menu first; Send to only hands files to a
+  running RemotePad.
+- **No RemotePad in Send to**: check the log for "Couldn't add RemotePad to Explorer's Send to menu", run once
+  with `--sendto on`, and make sure you're running `RemotePad.exe` (not `dotnet RemotePad.dll`).
 - **Cursor feels too fast or uneven**: Windows applies its own pointer speed and "Enhance pointer precision" on top
   of the phone's acceleration. Turn that off in Mouse settings, Additional mouse settings, Pointer Options.
 - **Input works except in some windows**: UIPI, see above.
@@ -260,5 +343,9 @@ Uploading needs the exact byte count in the header, so it's easier from a script
 - **Apps list is empty or stale**: send `apps.list` with `"force":true`. It runs
   `powershell Get-StartApps`, which can be slow the first time.
 - **Hibernate fails**: hibernation is off; enable it with `powercfg /hibernate on` from an admin terminal.
-- **Paired phone lost or want to start over**: run once with `--forget-all`.
-- Logs are in `%APPDATA%\RemotePad\logs\`.
+- **Paired phone lost or want to start over**: tray menu, Forget paired phones.
+- **No tray icon after login**: check Start with Windows in the tray menu (start it from the Start menu first), and
+  that Windows didn't hide it behind the ^ arrow.
+- **Nothing happens on double click of RemotePad.exe**: the .NET 8 Desktop Runtime is missing (Windows normally offers
+  the download), or RemotePad is already running in the tray.
+- Logs are in `%APPDATA%\RemotePad\logs\` (tray menu, Open log).

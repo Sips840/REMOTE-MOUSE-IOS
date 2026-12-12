@@ -120,5 +120,5 @@ one `move` per frame. See PROTOCOL.md for every message.
 ## Open questions for the owner
 
 - App name and icon (placeholder icon for now).
-- Agent at login: available via `--startup on`, off by default.
+- Agent at login: on by default. RemotePad.exe installs itself to `%LOCALAPPDATA%\Programs\RemotePad`, starts with Windows and lives in the tray (toggle in the tray menu).
 - Apps hidden from the launcher: long press an app on the phone and choose Hide (stored on the phone).

@@ -79,7 +79,7 @@ class Server
         }
         if (old != null && old != s)
         {
-            Log.Say($"{s.Name} takes over from {old.Name}", ConsoleColor.Cyan);
+            Log.Say($"{s.Name} takes over from {old.Name}");
             old.Kick($"{s.Name} connected to this laptop");
         }
     }

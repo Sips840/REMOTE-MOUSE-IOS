@@ -26,7 +26,7 @@ static class Power
             case "shutdown":
             case "restart":
                 ShutdownExe(action == "shutdown" ? "/s" : "/r", "/t", delay.ToString());
-                Log.Say($"Power: {action} in {delay}s", ConsoleColor.Magenta);
+                Log.Say($"Power: {action} in {delay}s");
                 return delay == 0 ? $"{Cap(action)} now" : $"{Cap(action)} in {delay}s";
 
             case "sleep":
@@ -37,7 +37,7 @@ static class Power
                     throw new UserError("Hibernate is turned off on this laptop (enable it with powercfg /hibernate on)");
                 // These have no built in timer, so the agent waits itself. The extra 300 ms lets the ok reply go out first.
                 Schedule(action, delay * 1000 + 300);
-                Log.Say($"Power: {action}{(delay > 0 ? $" in {delay}s" : "")}", ConsoleColor.Magenta);
+                Log.Say($"Power: {action}{(delay > 0 ? $" in {delay}s" : "")}");
                 return delay == 0 ? $"{Cap(action)} now" : $"{Cap(action)} in {delay}s";
 
             case "abort":
@@ -54,7 +54,7 @@ static class Power
                 // shutdown /a fails with 1116 when nothing is scheduled, that's fine.
                 cancelled |= ShutdownExe("/a") == 0;
                 if (!cancelled) throw new UserError("Nothing is scheduled");
-                Log.Say("Power: aborted", ConsoleColor.Magenta);
+                Log.Say("Power: aborted");
                 return "Cancelled";
 
             default:

@@ -1,5 +1,4 @@
 using System.IO.Pipes;
-using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json.Nodes;
 
@@ -57,8 +56,9 @@ static class Offers
     static JsonObject Msg(Offer o) => new() { ["t"] = "file.offer", ["id"] = o.Id, ["name"] = o.Name, ["size"] = o.Size };
 }
 
-// Explorer's "Send to > RemotePad": a shortcut that runs `RemotePad.Agent.exe --send <files>`, which hands the
-// paths to the running agent over a named pipe.
+// Explorer's "Send to > RemotePad": a shortcut that runs `RemotePad.exe --send <files>`, which hands the
+// paths to the running agent over a named pipe. The same pipe takes control lines from a second RemotePad.exe
+// (installer, update, double start): "::quit" and "::show".
 static class SendTo
 {
     const string PipeName = "RemotePad.Send";
@@ -67,42 +67,38 @@ static class SendTo
         "Microsoft", "Windows", "SendTo", "RemotePad.lnk");
 
     // --sendto on|off. Remembered in config.json so a normal start doesn't put it back.
-    public static void Set(bool on)
+    public static string Set(bool on)
     {
         Config.Current.SendTo = on;
         Config.Save();
-        if (on)
+        string msg;
+        if (on) msg = Create() ? "RemotePad is in Explorer's Send to menu" : "Couldn't add RemotePad to Explorer's Send to menu, see the log";
+        else
         {
-            if (Create()) Log.Say("RemotePad is in Explorer's Send to menu", ConsoleColor.Green);
-            return;
+            Remove();
+            msg = "Removed RemotePad from Explorer's Send to menu";
         }
-        if (File.Exists(LinkPath)) File.Delete(LinkPath);
-        Log.Say("Removed RemotePad from Explorer's Send to menu", ConsoleColor.Green);
+        Log.Say(msg);
+        return msg;
     }
 
-    public static bool Create()
+    public static void Remove()
     {
-        var exe = Environment.ProcessPath;
+        if (File.Exists(LinkPath)) File.Delete(LinkPath);
+    }
+
+    // Points the shortcut at exe, this process by default.
+    public static bool Create(string? exe = null)
+    {
+        exe ??= Environment.ProcessPath;
         if (exe == null || Path.GetFileNameWithoutExtension(exe).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
         {
-            Log.Debug("Not running as RemotePad.Agent.exe, no Send to shortcut");
+            Log.Debug("Not running as RemotePad.exe, no Send to shortcut");
             return false;
         }
-
-        dynamic? shell = null, link = null;
         try
         {
-            var type = Type.GetTypeFromProgID("WScript.Shell") ?? throw new InvalidOperationException("WScript.Shell isn't available");
-            shell = Activator.CreateInstance(type)!;
-            link = shell.CreateShortcut(LinkPath); // loads the existing one if there is one
-            if (File.Exists(LinkPath) && string.Equals((string)link.TargetPath, exe, StringComparison.OrdinalIgnoreCase)
-                && (string)link.Arguments == "--send") return true;
-            link.TargetPath = exe;
-            link.Arguments = "--send";
-            link.WorkingDirectory = Path.GetDirectoryName(exe);
-            link.Description = "Send files to your phone with RemotePad";
-            link.Save();
-            Log.Info($"Send to shortcut written: {LinkPath}");
+            if (Setup.Link(LinkPath, exe, "--send", "Send files to your phone with RemotePad")) Log.Info($"Send to shortcut written: {LinkPath}");
             return true;
         }
         catch (Exception ex)
@@ -110,56 +106,53 @@ static class SendTo
             Log.Warn($"Couldn't add RemotePad to Explorer's Send to menu: {ex.Message}");
             return false;
         }
-        finally
-        {
-            if (link != null) Marshal.FinalReleaseComObject((object)link);
-            if (shell != null) Marshal.FinalReleaseComObject((object)shell);
-        }
     }
 
-    // The `--send` side. Runs in its own short lived process started by Explorer.
-    public static async Task<int> Client(string[] args)
+    // The `--send` side. Runs in its own short lived process started by Explorer, with no window: the running
+    // agent shows the result as a tray notification. Returns a message only when something went wrong.
+    public static async Task<string?> Client(string[] args)
     {
         var files = new List<string>();
+        var skipped = new List<string>();
         foreach (var a in args)
         {
             var full = Path.GetFullPath(a);
-            if (Directory.Exists(full)) Console.WriteLine($"Skipping {Path.GetFileName(full)}: it's a folder, only files can be sent");
-            else if (!File.Exists(full)) Console.WriteLine($"Skipping {a}: file not found");
+            if (Directory.Exists(full)) skipped.Add($"{Path.GetFileName(full)} is a folder, only files can be sent");
+            else if (!File.Exists(full)) skipped.Add($"{a} wasn't found");
             else files.Add(full);
         }
+        if (files.Count == 0) return string.Join("\n", skipped.Prepend("Nothing to send."));
 
-        var code = 1;
-        if (files.Count == 0)
+        try
         {
-            Console.WriteLine("Nothing to send.");
+            if (await Ask(files) == null) return "RemotePad isn't running on this PC. Start it from the Start menu, then use Send to again.";
+            return null;
         }
-        else
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException)
         {
-            try
-            {
-                using var pipe = new NamedPipeClientStream(".", PipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
-                await pipe.ConnectAsync(2000);
-                using var w = new StreamWriter(pipe, new UTF8Encoding(false), leaveOpen: true);
-                foreach (var f in files) await w.WriteLineAsync(f);
-                await w.WriteLineAsync(); // blank line = that's all
-                await w.FlushAsync();
-                using var r = new StreamReader(pipe, Encoding.UTF8);
-                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-                Console.WriteLine(await r.ReadLineAsync(timeout.Token) ?? $"Sent {files.Count} file(s) to your phone");
-                code = 0;
-            }
-            catch (TimeoutException)
-            {
-                Console.WriteLine("RemotePad isn't running on this laptop. Start RemotePad.Agent, then use Send to again.");
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException)
-            {
-                Console.WriteLine($"Couldn't hand the files to RemotePad: {ex.Message}");
-            }
+            return $"Couldn't hand the files to RemotePad: {ex.Message}";
         }
-        await Task.Delay(1500); // Explorer's console window closes with us, leave time to read it
-        return code;
+    }
+
+    // Lines to the running agent, its one line answer back. Null when no agent is listening.
+    public static async Task<string?> Ask(IEnumerable<string> lines)
+    {
+        using var pipe = new NamedPipeClientStream(".", PipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+        try
+        {
+            await pipe.ConnectAsync(2000);
+        }
+        catch (TimeoutException)
+        {
+            return null;
+        }
+        using var w = new StreamWriter(pipe, new UTF8Encoding(false), leaveOpen: true);
+        foreach (var line in lines) await w.WriteLineAsync(line);
+        await w.WriteLineAsync(); // blank line = that's all
+        await w.FlushAsync();
+        using var r = new StreamReader(pipe, Encoding.UTF8);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        return await r.ReadLineAsync(timeout.Token) ?? "";
     }
 
     // The agent side: one client at a time is plenty for a context menu.
@@ -205,8 +198,15 @@ static class SendTo
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         using var r = new StreamReader(pipe, Encoding.UTF8, false, 4096, leaveOpen: true);
         int added = 0, now = 0;
+        string? control = null;
         while (await r.ReadLineAsync(timeout.Token) is string line && line.Length > 0)
         {
+            // A real path never starts with "::", and these are never looked up on disk.
+            if (line.StartsWith("::"))
+            {
+                control = line;
+                continue;
+            }
             if (!Path.IsPathFullyQualified(line) || !File.Exists(line))
             {
                 Log.Warn($"Send to: skipping {line}, not a file");
@@ -218,19 +218,43 @@ static class SendTo
             if (Offers.Add(offer, server))
             {
                 now++;
-                Log.Say($"Offering {info.Name} ({Files.Size(info.Length)}) to the phone", ConsoleColor.Cyan);
+                Log.Say($"Offering {info.Name} ({Files.Size(info.Length)}) to the phone");
             }
             else
             {
-                Log.Say($"Offering {info.Name} ({Files.Size(info.Length)}), waiting for the phone to connect", ConsoleColor.Cyan);
+                Log.Say($"Offering {info.Name} ({Files.Size(info.Length)}), waiting for the phone to connect");
             }
         }
 
-        var reply = added == 0 ? "Nothing to send."
+        var reply = control is "::quit" or "::show" ? "ok"
+            : control != null ? "unknown command"
+            : added == 0 ? "Nothing to send."
             : now == added ? $"Sent {added} file(s) to your phone"
             : $"No phone connected right now; {added} file(s) go to your phone when it connects (within an hour)";
-        using var w = new StreamWriter(pipe, new UTF8Encoding(false), leaveOpen: true);
-        await w.WriteLineAsync(reply);
-        await w.FlushAsync();
+        using (var w = new StreamWriter(pipe, new UTF8Encoding(false), leaveOpen: true))
+        {
+            await w.WriteLineAsync(reply);
+            await w.FlushAsync();
+        }
+
+        // After the answer, so the other side isn't left waiting on a pipe that went away.
+        switch (control)
+        {
+            case "::quit":
+                Log.Say("Another RemotePad asked this one to quit (update)");
+                Tray.Quit();
+                break;
+            case "::show":
+                Tray.Note("RemotePad is already running in the tray");
+                break;
+            case null when added > 0:
+                Tray.Note(reply);
+                break;
+            case null:
+                break;
+            default:
+                Log.Warn($"Pipe: unknown command {control}");
+                break;
+        }
     }
 }

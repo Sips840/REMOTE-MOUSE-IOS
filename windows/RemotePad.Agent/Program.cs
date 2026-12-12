@@ -1,32 +1,29 @@
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
-using System.Runtime.InteropServices;
 using System.Security.Principal;
-using System.Text;
-using Microsoft.Win32;
 
 namespace RemotePad;
 
 static class Program
 {
-    const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-
-    [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr ctx);
-
-    static async Task<int> Main(string[] args)
+    [STAThread]
+    static int Main(string[] args)
     {
-        Console.OutputEncoding = Encoding.UTF8;
-        // Explorer's Send to: hand the files to the running agent and leave, no logging or listening here.
+        // Real pixel sizes for monitors and window icons instead of DPI virtualised ones.
+        Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+
+        // Explorer's Send to: hand the files to the running agent and leave. No logging, listening or mutex here.
         if (args.Length > 0 && args[0] == "--send")
         {
-            Console.Title = "RemotePad";
-            return await SendTo.Client(args[1..]);
+            var problem = SendTo.Client(args[1..]).GetAwaiter().GetResult();
+            if (problem == null) return 0;
+            MessageBox.Show(problem, "RemotePad", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return 1;
         }
-        Console.Title = "RemotePad Agent";
-        Log.Init();
-        Config.Load();
 
-        bool forget = false;
+        bool forget = false, portable = false, quiet = false, fresh = false;
         int? port = null;
         string? startup = null, sendTo = null;
         for (int i = 0; i < args.Length; i++)
@@ -46,35 +43,62 @@ static class Program
                 case "--sendto" when i + 1 < args.Length && args[i + 1] is "on" or "off":
                     sendTo = args[++i];
                     break;
+                case "--portable":
+                    portable = true;
+                    break;
+                case "--tray-quiet":
+                    quiet = true;
+                    break;
+                case "--installed": // set by the installer for the first start of the installed copy
+                    fresh = true;
+                    break;
                 default:
-                    Usage($"Don't understand '{args[i]}'");
+                    MessageBox.Show(Usage($"Don't understand '{args[i]}'"), "RemotePad", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return 1;
             }
         }
 
-        if (startup != null)
+        Log.Init();
+        Config.Load();
+
+        if (startup != null || sendTo != null)
         {
-            SetStartup(startup == "on");
-            if (sendTo == null) return 0;
-        }
-        if (sendTo != null)
-        {
-            SendTo.Set(sendTo == "on");
+            var done = new List<string>();
+            if (startup != null) done.Add(Setup.SetStartup(startup == "on", Setup.Self));
+            if (sendTo != null) done.Add(SendTo.Set(sendTo == "on"));
+            MessageBox.Show(string.Join("\n", done), "RemotePad");
             return 0;
         }
+
+        if (!portable && !Setup.IsInstalledCopy && Setup.CanInstall && !Setup.Offer(args)) return 0;
+
+        using var single = new Mutex(true, Setup.MutexName, out var first);
+        if (!first)
+        {
+            // Started again from the Start menu or a double click: the running one says so and this one leaves.
+            string? answer = null;
+            try
+            {
+                answer = SendTo.Ask(new[] { "::show" }).GetAwaiter().GetResult();
+            }
+            catch (Exception ex) when (ex is IOException or OperationCanceledException or UnauthorizedAccessException)
+            {
+                Log.Debug($"::show failed: {ex.Message}");
+            }
+            if (answer == null) MessageBox.Show("RemotePad is already running in the tray.", "RemotePad");
+            return 0;
+        }
+
         if (forget)
         {
             var n = Config.ForgetAll();
-            Log.Say($"Forgot {n} paired device(s); every phone has to pair again", ConsoleColor.Yellow);
+            Log.Say($"Forgot {n} paired device(s); every phone has to pair again");
         }
         if (port is int newPort && newPort != Config.Current.Port)
         {
             Config.Current.Port = newPort;
             Config.Save();
         }
-
-        // Real pixel sizes for monitors and window icons instead of DPI virtualised ones.
-        SetProcessDpiAwarenessContext(new IntPtr(-4));
 
         Banner();
         var server = new Server(Config.Current.Port);
@@ -84,18 +108,27 @@ static class Program
         }
         catch (SocketException ex)
         {
-            Log.Error(ex.SocketErrorCode == SocketError.AddressAlreadyInUse
-                ? $"Port {Config.Current.Port} is already in use. Is another agent running? Pick another with --port <n>."
-                : $"Can't listen on port {Config.Current.Port}: {ex.Message}");
+            var msg = ex.SocketErrorCode == SocketError.AddressAlreadyInUse
+                ? $"Port {Config.Current.Port} is already in use. Is an older RemotePad still running? Close it, or pick another port with --port <n>."
+                : $"Can't listen on port {Config.Current.Port}: {ex.Message}";
+            Log.Error(msg);
+            MessageBox.Show(msg, "RemotePad", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }
 
         var data = new DataServer(Config.Current.Port + 1);
         var files = data.Start();
+        LogAddresses(Config.Current.Port, files);
 
-        PrintAddresses(Config.Current.Port, files);
-        Discovery.Start(Config.Current.Port);
-        if (Config.Current.SendTo) SendTo.Create();
+        // Anything that goes wrong in a menu click is logged instead of ending the agent.
+        Application.ThreadException += (_, e) => Log.Error($"Tray: {e.Exception}");
+        var tray = new Tray(server, files);
+
+        // Everything else runs on the thread pool. Started from here, their awaits would come back to the UI thread.
+        using var stop = new CancellationTokenSource();
+        var discovery = Task.Run(() => Discovery.Start(Config.Current.Port));
+        // A portable run doesn't take the Send to shortcut away from the installed copy.
+        if (Config.Current.SendTo && (Setup.IsInstalledCopy || !File.Exists(Setup.Exe))) _ = Task.Run(() => SendTo.Create());
         _ = Task.Run(async () =>
         {
             try
@@ -107,56 +140,46 @@ static class Program
                 Log.Warn(ex.Message);
             }
         });
-
-        using var stop = new CancellationTokenSource();
-        Console.CancelKeyPress += (_, e) =>
-        {
-            e.Cancel = true;
-            stop.Cancel();
-        };
-        _ = data.Run(stop.Token);
-        _ = SendTo.Serve(server, stop.Token);
-        Alerts.Start(server, stop.Token);
-
+        var serving = Task.Run(() => server.Run(stop.Token));
+        _ = Task.Run(() => data.Run(stop.Token));
+        _ = Task.Run(() => SendTo.Serve(server, stop.Token));
+        _ = Task.Run(() => Alerts.Start(server, stop.Token));
         _ = Task.Run(async () =>
         {
             await Task.Delay(TimeSpan.FromSeconds(60), stop.Token).ContinueWith(_ => { });
-            if (!server.AnyClient && !stop.IsCancellationRequested)
-            {
-                Log.Say("No phone has connected yet. If the app can't find or reach this laptop, Windows Firewall is", ConsoleColor.Yellow);
-                Log.Say($"the usual cause: allow RemotePad.Agent on Private networks, or allow TCP {Config.Current.Port} and {Config.Current.Port + 1} and UDP 5353.", ConsoleColor.Yellow);
-            }
+            if (server.AnyClient || stop.IsCancellationRequested) return;
+            Log.Say("No phone has connected yet. If the app can't find or reach this PC, Windows Firewall is the usual cause:");
+            Log.Say($"use Allow through firewall in the tray menu, or allow TCP {Config.Current.Port} and {Config.Current.Port + 1} and UDP 5353.");
+            if (fresh) Tray.FirewallHint();
         });
 
-        await server.Run(stop.Token);
+        if (!quiet) tray.Welcome(fresh);
+        Application.Run(tray);
+
         Log.Say("Shutting down");
+        stop.Cancel();
         server.Stop();
         data.Stop();
         Alerts.Stop();
+        discovery.Wait(TimeSpan.FromSeconds(2));
         Discovery.Stop();
+        serving.Wait(TimeSpan.FromSeconds(2));
+        single.ReleaseMutex();
+        Setup.AfterExit();
         return 0;
     }
 
     static void Banner()
     {
-        Log.Raw("");
-        Log.Raw("  RemotePad agent  (protocol v2.2)", ConsoleColor.Cyan);
-        Log.Raw($"  {Environment.MachineName}, {SysInfo.OsName}, user {Environment.UserName}");
-        Log.Raw($"  Data: {Config.Dir}");
-        Log.Raw("");
+        Log.Info($"RemotePad {Setup.Version} (protocol v2.2) on {Environment.MachineName}, {SysInfo.OsName}, user {Environment.UserName}");
+        Log.Info($"Program {Setup.Self}, data {Config.Dir}, {Config.Current.Devices.Count} paired device(s)");
         if (!IsAdmin())
-        {
-            Log.Raw("  Note: not running as administrator. Windows won't let the phone control elevated windows", ConsoleColor.DarkGray);
-            Log.Raw("  (Task Manager, installers, admin terminals). Run as admin if you need that.", ConsoleColor.DarkGray);
-            Log.Raw("");
-        }
-        Log.Info($"Started, {Config.Current.Devices.Count} paired device(s)");
+            Log.Info("Not running as administrator: Windows won't let the phone control elevated windows (Task Manager, installers, admin terminals)");
     }
 
-    static void PrintAddresses(int port, bool files)
+    public static List<(string Ip, string Nic)> Addresses()
     {
-        Log.Raw($"  Listening on port {port}{(files ? $" (file transfer on {port + 1})" : "")}. Manual IP for the phone:", ConsoleColor.Green);
-        var any = false;
+        var list = new List<(string, string)>();
         foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
         {
             if (ni.OperationalStatus != OperationalStatus.Up
@@ -165,14 +188,18 @@ static class Program
             {
                 var ip = addr.Address;
                 if (ip.AddressFamily != AddressFamily.InterNetwork || ip.ToString().StartsWith("169.254.")) continue;
-                Log.Raw($"    {ip}:{port}   ({ni.Name})", ConsoleColor.Green);
-                any = true;
+                list.Add((ip.ToString(), ni.Name));
             }
         }
-        if (!any) Log.Raw("    (no network connection right now)", ConsoleColor.Yellow);
-        Log.Raw("");
-        Log.Raw("  Ctrl+C to quit.");
-        Log.Raw("");
+        return list;
+    }
+
+    static void LogAddresses(int port, bool files)
+    {
+        Log.Say($"Listening on port {port}{(files ? $" (file transfer on {port + 1})" : "")}. Manual IP for the phone:");
+        var addrs = Addresses();
+        foreach (var (ip, nic) in addrs) Log.Say($"    {ip}:{port}   ({nic})");
+        if (addrs.Count == 0) Log.Say("    (no network connection right now)");
     }
 
     static bool IsAdmin()
@@ -181,33 +208,19 @@ static class Program
         return new WindowsPrincipal(id).IsInRole(WindowsBuiltInRole.Administrator);
     }
 
-    static void SetStartup(bool on)
-    {
-        using var key = Registry.CurrentUser.CreateSubKey(RunKey);
-        if (on)
-        {
-            var exe = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "RemotePad.Agent.exe");
-            key.SetValue("RemotePad", $"\"{exe}\"");
-            Log.Say($"RemotePad will start when you log in ({exe})", ConsoleColor.Green);
-        }
-        else
-        {
-            key.DeleteValue("RemotePad", throwOnMissingValue: false);
-            Log.Say("RemotePad won't start at login anymore", ConsoleColor.Green);
-        }
-    }
+    static string Usage(string problem) => $"""
+        {problem}
 
-    static void Usage(string problem)
-    {
-        Console.WriteLine(problem);
-        Console.WriteLine();
-        Console.WriteLine("Usage: RemotePad.Agent [--port <n>] [--forget-all] [--startup on|off] [--sendto on|off]");
-        Console.WriteLine("       RemotePad.Agent --send <file> [<file> ...]");
-        Console.WriteLine("  --port <n>         listen on another port (saved to config.json), default 50505;");
-        Console.WriteLine("                     file transfer uses the next port up");
-        Console.WriteLine("  --forget-all       forget every paired phone, then run");
-        Console.WriteLine("  --startup on|off   start (or stop starting) the agent when you log in, then exit");
-        Console.WriteLine("  --sendto on|off    add or remove RemotePad in Explorer's Send to menu, then exit");
-        Console.WriteLine("  --send <files>     offer files to the connected phone through the running agent");
-    }
+        RemotePad [--port <n>] [--forget-all] [--portable] [--tray-quiet]
+        RemotePad --startup on|off | --sendto on|off
+        RemotePad --send <file> [<file> ...]
+
+        --port <n>  listen on another port (saved), default 50505; file transfer uses the next port up
+        --forget-all  forget every paired phone, then run
+        --portable  run from where it is, no install offer
+        --tray-quiet  start without the welcome notification (used at login)
+        --startup on|off  start (or stop starting) RemotePad when you log in, then exit
+        --sendto on|off  add or remove RemotePad in Explorer's Send to menu, then exit
+        --send <files>  offer files to the connected phone through the running RemotePad
+        """;
 }

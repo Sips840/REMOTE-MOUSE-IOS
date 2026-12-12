@@ -167,7 +167,8 @@ class DataServer
         }
 
         await Send(stream, timer, new JsonObject { ["t"] = "put.ok", ["name"] = name, ["root"] = "received", ["path"] = name, ["size"] = size });
-        Log.Say($"Received {name} ({Files.Size(size)}) from {from}", ConsoleColor.Green);
+        Log.Say($"Received {name} ({Files.Size(size)}) from {from}");
+        Tray.Received(name, from);
     }
 
     // Image straight onto the laptop clipboard; nothing touches the disk.
@@ -178,7 +179,7 @@ class DataServer
         await Pump(stream, buf, size, timer);
         Clip.SetImage(buf.ToArray());
         await Send(stream, timer, new JsonObject { ["t"] = "put.ok", ["name"] = Session.OptStr(msg, "name") ?? "image", ["size"] = size });
-        Log.Say($"Image from {from} is on the clipboard ({Files.Size(size)})", ConsoleColor.Green);
+        Log.Say($"Image from {from} is on the clipboard ({Files.Size(size)})");
     }
 
     static async Task Get(JsonObject msg, NetworkStream stream, CancellationTokenSource timer, string to, Action streaming)
@@ -189,7 +190,7 @@ class DataServer
             await Send(stream, timer, new JsonObject { ["t"] = "get.ok", ["name"] = "clipboard.png", ["size"] = png.Length });
             streaming();
             await Pump(new MemoryStream(png), stream, png.Length, timer);
-            Log.Say($"Sent the clipboard image ({Files.Size(png.Length)}) to {to}", ConsoleColor.Green);
+            Log.Say($"Sent the clipboard image ({Files.Size(png.Length)}) to {to}");
             return;
         }
         Offer? offer = null;
@@ -221,7 +222,7 @@ class DataServer
             await Send(stream, timer, new JsonObject { ["t"] = "get.ok", ["name"] = name, ["size"] = size });
             streaming();
             await Pump(file, stream, size, timer);
-            Log.Say($"Sent {name} ({Files.Size(size)}) to {to}", ConsoleColor.Green);
+            Log.Say($"Sent {name} ({Files.Size(size)}) to {to}");
         }
         if (offer != null) Offers.Remove(offer);
     }

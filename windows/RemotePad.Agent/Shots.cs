@@ -9,7 +9,7 @@ static class Shots
 {
     const int Keep = 20;
 
-    static string Dir => Path.Combine(Config.Dir, "shots");
+    public static string Dir => Path.Combine(Config.Dir, "shots");
 
     // monitor is an index into Screen.AllScreens (same order as info.monitors), null = every screen.
     public static string Take(int? monitor)

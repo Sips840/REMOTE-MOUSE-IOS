@@ -1,5 +1,6 @@
 namespace RemotePad;
 
+// The agent has no console anymore, so everything goes to one log file per day (tray menu, Open log).
 static class Log
 {
     static readonly object gate = new();
@@ -7,6 +8,8 @@ static class Log
     static string fileDay = "";
 
     public static string Dir => Path.Combine(Config.Dir, "logs");
+
+    public static string Today => Path.Combine(Dir, $"remotepad-{DateTime.Now:yyyy-MM-dd}.log");
 
     public static void Init()
     {
@@ -22,28 +25,21 @@ static class Log
         }
     }
 
-    public static void Info(string msg) => Write("INFO", msg, null);
-    public static void Warn(string msg) => Write("WARN", msg, ConsoleColor.Yellow);
-    public static void Error(string msg) => Write("ERR ", msg, ConsoleColor.Red);
+    public static void Info(string msg) => Write("INFO", msg);
+    public static void Warn(string msg) => Write("WARN", msg);
+    public static void Error(string msg) => Write("ERR ", msg);
 
-    // Friendly console line that also lands in the log file.
-    public static void Say(string msg, ConsoleColor? color = null) => Write("INFO", msg, color);
+    // Things worth reading when something goes wrong; used to be the console lines.
+    public static void Say(string msg) => Write("INFO", msg);
 
-    // Log file only, for chatty details.
-    public static void Debug(string msg) => Write("DBG ", msg, null, console: false);
+    // Chatty details.
+    public static void Debug(string msg) => Write("DBG ", msg);
 
-    static void Write(string level, string msg, ConsoleColor? color, bool console = true)
+    static void Write(string level, string msg)
     {
         var now = DateTime.Now;
         lock (gate)
         {
-            if (console)
-            {
-                if (color is ConsoleColor c) Console.ForegroundColor = c;
-                Console.WriteLine($"[{now:HH:mm:ss}] {msg}");
-                if (color != null) Console.ResetColor();
-            }
-
             var day = now.ToString("yyyy-MM-dd");
             try
             {
@@ -57,19 +53,9 @@ static class Log
             }
             catch (IOException)
             {
-                // Logging must never take the agent down; the console still has it.
+                // Logging must never take the agent down. Another RemotePad (say, --startup) may hold the file.
                 file = null;
             }
-        }
-    }
-
-    public static void Raw(string text, ConsoleColor? color = null)
-    {
-        lock (gate)
-        {
-            if (color is ConsoleColor c) Console.ForegroundColor = c;
-            Console.WriteLine(text);
-            if (color != null) Console.ResetColor();
         }
     }
 }
