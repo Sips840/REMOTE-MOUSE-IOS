@@ -5,10 +5,8 @@ using System.Drawing.Imaging;
 namespace RemotePad;
 
 // screen.shot: a PNG in %APPDATA%\RemotePad\shots that then goes to the phone as a normal file offer.
-static class Shots
+static partial class Shots
 {
-    const int Keep = 20;
-
     public static string Dir => Path.Combine(Config.Dir, "shots");
 
     // monitor is an index into Screen.AllScreens (same order as info.monitors), null = every screen.
@@ -47,21 +45,5 @@ static class Shots
         }
         Prune();
         return path;
-    }
-
-    static void Prune()
-    {
-        var old = new DirectoryInfo(Dir).GetFiles("*.png").OrderByDescending(f => f.CreationTimeUtc).Skip(Keep);
-        foreach (var f in old)
-        {
-            try
-            {
-                f.Delete();
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                Log.Debug($"Couldn't delete old screenshot {f.Name}: {ex.Message}"); // probably being sent right now
-            }
-        }
     }
 }

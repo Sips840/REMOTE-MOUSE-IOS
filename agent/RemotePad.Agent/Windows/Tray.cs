@@ -102,6 +102,14 @@ class Tray : ApplicationContext
     public static void Received(string name, string from) =>
         Post(t => t.Balloon("File received", $"{name} from {from}. Click to open the folder.", () => t.Open(Files.Received)));
 
+    // A minute after start and still nobody.
+    public static void NoPhoneYet(bool fresh)
+    {
+        Log.Say("No phone has connected yet. If the app can't find or reach this PC, Windows Firewall is the usual cause:");
+        Log.Say($"use Allow through firewall in the tray menu, or allow TCP {Config.Current.Port} and {Config.Current.Port + 1} and UDP 5353.");
+        if (fresh) FirewallHint();
+    }
+
     public static void FirewallHint() => Post(t => t.Balloon("No phone yet?",
         "If the RemotePad app can't find or reach this PC, click here to allow RemotePad through Windows Firewall.", t.Firewall));
 

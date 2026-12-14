@@ -11,8 +11,9 @@ Two pieces:
 
 1. **iOS app**: SwiftUI, built as a Swift Playgrounds App project (`ipad/RemotePad.swiftpm`) so it can be opened,
    edited and run on the iPad in Swift Playgrounds (or in Xcode on a Mac). Universal: iPhone and iPad.
-2. **Windows agent**: C# .NET 8 console app that listens on the LAN and turns messages into real mouse, keyboard,
-   media, clipboard, power and app launch actions, and reports system stats.
+2. **Laptop agent** (`agent/RemotePad.Agent`): C# .NET 8 app that listens on the LAN and turns messages into real
+   mouse, keyboard, media, clipboard, power and app launch actions, and reports system stats. One project builds the
+   Windows tray app and a Linux program; the protocol side is shared, only the OS calls differ.
 
 ## Features
 
@@ -51,7 +52,7 @@ HANDOVER.md
 PROTOCOL.md               (wire protocol, keep in sync with both apps)
 README.md                 (setup and run steps)
 ipad/RemotePad.swiftpm/   (Swift Playgrounds App project)
-windows/RemotePad.Agent/  (.NET 8 console project)
+agent/RemotePad.Agent/    (.NET 8 agent: Windows tray app and Linux build from one project)
 ```
 
 ## Architecture
@@ -82,6 +83,22 @@ one `move` per frame. See PROTOCOL.md for every message.
 - **Flags**: `--forget-all`, `--port <n>`, `--startup on|off` (HKCU Run key).
 - **Gotchas**: Windows Firewall prompt on first run (allow Private). UIPI blocks input into elevated windows unless the
   agent runs as admin. Temperature needs the ACPI thermal zone counter; some laptops don't expose it, the app shows "n/a".
+
+## Linux agent details
+
+Same project, `net8.0` target (the Windows one is `net8.0-windows10.0.19041.0`). Shared code at the top of
+`agent/RemotePad.Agent`; `Windows/` and `Linux/` hold classes with the same names and methods, picked per target
+with `<Compile Remove>`. Published as one self contained `remotepad` file. See `agent/LINUX.md`.
+
+- **Input**: two uinput virtual devices (keyboard, mouse), so it works on X11 and every Wayland compositor. Needs
+  `/dev/uinput` access, which `remotepad --install` grants once with a udev `uaccess` rule (pkexec / sudo).
+- **Everything else** goes through the desktop's own tools, run with fixed argument lists: pactl / wpctl (volume,
+  outputs, mixer), playerctl or gdbus (MPRIS now playing), wl-clipboard / xclip / xsel, wmctrl (X11 windows),
+  .desktop files + gio / gtk-launch (apps), systemctl / loginctl (power), logind D-Bus (brightness),
+  notify-send instead of tray balloons, avahi-publish-service for mDNS. Missing tools give a readable `err`.
+- **Storage**: `~/.config/RemotePad` (config, apps cache), `~/.local/state/RemotePad/logs`, received files in the
+  XDG Downloads folder `/RemotePad`.
+- **Not on Linux yet**: laser, blank screen, find cursor; window switching on Wayland; mixer peak meters (always 0).
 
 ## iOS app details
 

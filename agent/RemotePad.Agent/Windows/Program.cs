@@ -1,10 +1,8 @@
-using System.Net.NetworkInformation;
-using System.Net.Sockets;
 using System.Security.Principal;
 
 namespace RemotePad;
 
-static class Program
+static partial class Program
 {
     [STAThread]
     static int Main(string[] args)
@@ -101,69 +99,21 @@ static class Program
         }
 
         Banner();
-        var server = new Server(Config.Current.Port);
-        try
+        if (Listen() is string failed)
         {
-            server.Start();
-        }
-        catch (SocketException ex)
-        {
-            var msg = ex.SocketErrorCode == SocketError.AddressAlreadyInUse
-                ? $"Port {Config.Current.Port} is already in use. Is an older RemotePad still running? Close it, or pick another port with --port <n>."
-                : $"Can't listen on port {Config.Current.Port}: {ex.Message}";
-            Log.Error(msg);
-            MessageBox.Show(msg, "RemotePad", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(failed, "RemotePad", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }
 
-        var data = new DataServer(Config.Current.Port + 1);
-        var files = data.Start();
-        LogAddresses(Config.Current.Port, files);
-
         // Anything that goes wrong in a menu click is logged instead of ending the agent.
         Application.ThreadException += (_, e) => Log.Error($"Tray: {e.Exception}");
-        var tray = new Tray(server, files);
-
-        // Everything else runs on the thread pool. Started from here, their awaits would come back to the UI thread.
-        using var stop = new CancellationTokenSource();
-        var discovery = Task.Run(() => Discovery.Start(Config.Current.Port));
-        // A portable run doesn't take the Send to shortcut away from the installed copy.
-        if (Config.Current.SendTo && (Setup.IsInstalledCopy || !File.Exists(Setup.Exe))) _ = Task.Run(() => SendTo.Create());
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                await Apps.Get();
-            }
-            catch (UserError ex)
-            {
-                Log.Warn(ex.Message);
-            }
-        });
-        var serving = Task.Run(() => server.Run(stop.Token));
-        _ = Task.Run(() => data.Run(stop.Token));
-        _ = Task.Run(() => SendTo.Serve(server, stop.Token));
-        _ = Task.Run(() => Alerts.Start(server, stop.Token));
-        _ = Task.Run(async () =>
-        {
-            await Task.Delay(TimeSpan.FromSeconds(60), stop.Token).ContinueWith(_ => { });
-            if (server.AnyClient || stop.IsCancellationRequested) return;
-            Log.Say("No phone has connected yet. If the app can't find or reach this PC, Windows Firewall is the usual cause:");
-            Log.Say($"use Allow through firewall in the tray menu, or allow TCP {Config.Current.Port} and {Config.Current.Port + 1} and UDP 5353.");
-            if (fresh) Tray.FirewallHint();
-        });
+        var tray = new Tray(server!, files);
+        Background(fresh);
 
         if (!quiet) tray.Welcome(fresh);
         Application.Run(tray);
 
-        Log.Say("Shutting down");
-        stop.Cancel();
-        server.Stop();
-        data.Stop();
-        Alerts.Stop();
-        discovery.Wait(TimeSpan.FromSeconds(2));
-        Discovery.Stop();
-        serving.Wait(TimeSpan.FromSeconds(2));
+        Shutdown();
         single.ReleaseMutex();
         Setup.AfterExit();
         return 0;
@@ -175,31 +125,6 @@ static class Program
         Log.Info($"Program {Setup.Self}, data {Config.Dir}, {Config.Current.Devices.Count} paired device(s)");
         if (!IsAdmin())
             Log.Info("Not running as administrator: Windows won't let the phone control elevated windows (Task Manager, installers, admin terminals)");
-    }
-
-    public static List<(string Ip, string Nic)> Addresses()
-    {
-        var list = new List<(string, string)>();
-        foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
-        {
-            if (ni.OperationalStatus != OperationalStatus.Up
-                || ni.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel) continue;
-            foreach (var addr in ni.GetIPProperties().UnicastAddresses)
-            {
-                var ip = addr.Address;
-                if (ip.AddressFamily != AddressFamily.InterNetwork || ip.ToString().StartsWith("169.254.")) continue;
-                list.Add((ip.ToString(), ni.Name));
-            }
-        }
-        return list;
-    }
-
-    static void LogAddresses(int port, bool files)
-    {
-        Log.Say($"Listening on port {port}{(files ? $" (file transfer on {port + 1})" : "")}. Manual IP for the phone:");
-        var addrs = Addresses();
-        foreach (var (ip, nic) in addrs) Log.Say($"    {ip}:{port}   ({nic})");
-        if (addrs.Count == 0) Log.Say("    (no network connection right now)");
     }
 
     static bool IsAdmin()

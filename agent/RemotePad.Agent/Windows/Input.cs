@@ -216,6 +216,18 @@ class Input
         Send(Key(vk, ext, !down));
     }
 
+    static readonly Dictionary<string, ushort> mediaKeys = new()
+    {
+        ["play_pause"] = 0xB3, ["next"] = 0xB0, ["prev"] = 0xB1, ["stop"] = 0xB2,
+        ["vol_up"] = 0xAF, ["vol_down"] = 0xAE, ["mute"] = 0xAD,
+    };
+
+    public static void Media(string a)
+    {
+        if (!mediaKeys.TryGetValue(a, out var vk)) throw new UserError($"Unknown media action '{a}'");
+        TapVk(vk);
+    }
+
     // Media and volume keys, plus anything else the agent taps by raw virtual key.
     public static void TapVk(ushort vk, bool ext = true) => Send(Key(vk, ext, false), Key(vk, ext, true));
 

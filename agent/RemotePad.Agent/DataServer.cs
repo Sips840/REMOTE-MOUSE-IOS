@@ -147,8 +147,8 @@ class DataServer
             return;
         }
         var dir = Files.Received;
-        if (Path.GetPathRoot(dir) is string drive && !drive.StartsWith(@"\\") && new DriveInfo(drive).AvailableFreeSpace < size)
-            throw new UserError($"Not enough free space on the laptop's {drive.TrimEnd('\\')} drive for {Files.Size(size)}");
+        if (Files.Free(dir) is (long free, string where) && free < size)
+            throw new UserError($"Not enough free space on the laptop's {where} for {Files.Size(size)}");
 
         var (name, part, file) = Reserve(dir, CleanName(Session.Str(msg, "name")));
         var done = false;
@@ -252,12 +252,14 @@ class DataServer
         "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
     };
 
-    static readonly char[] badNameChars = Path.GetInvalidFileNameChars();
+    // Windows' list everywhere, so a file received on Linux can still be copied to a USB stick or a Windows PC.
+    static readonly char[] badNameChars = Path.GetInvalidFileNameChars()
+        .Union("\"<>|:*?\\/").Union(Enumerable.Range(0, 32).Select(i => (char)i)).ToArray();
 
     static string CleanName(string raw)
     {
-        // On Windows GetFileName cuts at both / and \, so "../../x" and "C:\x" are just x.
-        var name = Path.GetFileName(raw);
+        // Cut at both / and \ on every OS, so "../../x" and "C:\x" are just x.
+        var name = Path.GetFileName(raw.Replace('\\', '/'));
         name = string.Concat(name.Where(c => Array.IndexOf(badNameChars, c) < 0)).Trim().TrimEnd('.', ' ');
         if (name.Length == 0) return "file";
         // Windows treats CON.txt and con.tar.gz as the device too.

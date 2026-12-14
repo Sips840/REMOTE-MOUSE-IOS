@@ -5,6 +5,10 @@ transfer), advertises itself over mDNS (`_remotepad._tcp`) and turns messages fr
 media, clipboard, power and app launch actions, moves files both ways, and does the presentation and mixer extras of
 v2.2. The wire protocol is in [../PROTOCOL.md](../PROTOCOL.md).
 
+The same project also builds the Linux agent (`remotepad`); that one is described in [LINUX.md](LINUX.md). Code
+shared by both is at the top of `RemotePad.Agent/`, the Windows parts (tray, SendInput, Core Audio, WMI, registry)
+are in `RemotePad.Agent/Windows/`.
+
 ## Install
 
 1. Download `RemotePad.exe`.
@@ -99,14 +103,17 @@ Needs the .NET 8 SDK (Windows, or the official Microsoft SDK on Linux/macOS; dis
 lack the WindowsDesktop pieces and fail with `Microsoft.NET.Sdk.WindowsDesktop.targets was not found`).
 
 ```
-cd windows/RemotePad.Agent
-dotnet build
-dotnet publish -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=none -o publish
+cd agent/RemotePad.Agent
+dotnet build -f net8.0-windows10.0.19041.0
+dotnet publish -f net8.0-windows10.0.19041.0 -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=none -o publish
 ```
+
+The project has two target frameworks (`net8.0-windows10.0.19041.0` for Windows, `net8.0` for Linux), so
+`publish` needs `-f`; a plain `dotnet build` builds both.
 
 That gives one file, `publish\RemotePad.exe`, which needs the .NET 8 Desktop Runtime. Use `--self-contained true`
 instead for one that runs without it (much bigger). Version, product name and icon come from
-`RemotePad.Agent.csproj` and `app.ico`. The icon is a placeholder made by `windows/tools/make_icon.py`
+`RemotePad.Agent.csproj` and `app.ico`. The icon is a placeholder made by `agent/tools/make_icon.py`
 (Python + Pillow); replace `app.ico` with the real one when there is one.
 
 Running a build straight from `bin\` offers to install it like a download would; add `--portable` while developing.

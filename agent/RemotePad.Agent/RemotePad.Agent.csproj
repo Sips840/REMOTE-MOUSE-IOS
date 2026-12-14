@@ -1,0 +1,58 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- One codebase, two builds: the Windows tray app and the Linux one. Shared code sits at the top level,
+       everything that talks to the OS is in Windows/ or Linux/ with the same class and method names. -->
+  <PropertyGroup>
+    <TargetFrameworks>net8.0-windows10.0.19041.0;net8.0</TargetFrameworks>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>RemotePad</RootNamespace>
+    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+
+    <Version>1.3.0</Version>
+    <Product>RemotePad</Product>
+    <AssemblyTitle>RemotePad</AssemblyTitle>
+    <Company>RemotePad</Company>
+    <Description>Use your phone as a trackpad, keyboard and remote for this PC</Description>
+    <Copyright>RemotePad</Copyright>
+    <!-- Keeps the version Windows shows as plain 1.3.0 instead of 1.3.0+<commit>. -->
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="$(TargetFramework.StartsWith('net8.0-windows'))">
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>RemotePad</AssemblyName>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <UseWindowsForms>true</UseWindowsForms>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <!-- Linux: a plain console program, published self contained as one `remotepad` file. Invariant globalization
+       so it starts on distros without libicu; nothing here depends on culture data. -->
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net8.0'">
+    <OutputType>Exe</OutputType>
+    <AssemblyName>remotepad</AssemblyName>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup Condition="$(TargetFramework.StartsWith('net8.0-windows'))">
+    <Compile Remove="Linux/**" />
+    <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
+    <PackageReference Include="System.Management" Version="8.0.0" />
+  </ItemGroup>
+
+  <ItemGroup Condition="!$(TargetFramework.StartsWith('net8.0-windows'))">
+    <Compile Remove="Windows/**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Also inside the exe as a resource: the tray icon and dialogs on Windows, the 256 px PNG in it for the
+         app menu and notifications on Linux. ApplicationIcon only covers Explorer. -->
+    <EmbeddedResource Include="app.ico" LogicalName="app.ico" />
+    <!-- mDNS when Avahi isn't there to do it. -->
+    <PackageReference Include="Makaretu.Dns.Multicast" Version="0.27.0" />
+  </ItemGroup>
+
+</Project>

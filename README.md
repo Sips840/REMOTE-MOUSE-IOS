@@ -1,24 +1,30 @@
 # RemotePad
 
-Your own Remote Mouse: an iPhone / iPad app that drives a Windows laptop over Wi-Fi, with a skeuomorphic
+Your own Remote Mouse: an iPhone / iPad app that drives a Windows or Linux laptop over Wi-Fi, with a skeuomorphic
 "hardware" UI (soft grey plastic in light mode, charcoal with glowing controls in dark mode).
 
 - `ipad/RemotePad.swiftpm`: the iOS app (SwiftUI, Swift Playgrounds App project, iOS 17+)
 - `ipad/Xcode`: Info.plist, asset catalog (icon, launch screen) and XcodeGen spec for building the same code in Xcode on a Mac, see `ipad/Xcode/README.md`
-- `windows/RemotePad.Agent`: the Windows agent (.NET 8 console app), see `windows/README.md`
+- `agent/RemotePad.Agent`: the laptop agent (.NET 8), one project for the Windows tray app and the Linux program;
+  see `agent/README.md` (Windows) and `agent/LINUX.md` (Linux)
 - `PROTOCOL.md`: the wire protocol both sides speak
 - `HANDOVER.md`: scope, architecture and decisions
 
 ## Quick start
 
-1. **Laptop**: install the .NET 8 Desktop Runtime, then in `windows/RemotePad.Agent` run
-   `dotnet publish -c Release -r win-x64 --self-contained false -o publish` and start `publish\RemotePad.Agent.exe`.
-   Allow it through Windows Firewall on Private networks (ports 50505 and 50506; 50506 carries file transfers). It prints its IP, port 50505 and (on first connect) a PIN.
+1. **Laptop**:
+   - Windows: install the .NET 8 Desktop Runtime, then in `agent/RemotePad.Agent` run
+     `dotnet publish -f net8.0-windows10.0.19041.0 -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o publish`,
+     double click `publish\RemotePad.exe` and choose Install. It lives in the tray and offers the firewall rule
+     (ports 50505 and 50506; 50506 carries file transfers). See `agent/README.md`.
+   - Linux: publish `remotepad` (see `agent/LINUX.md`), run `./remotepad --install` in a terminal. It asks for your
+     password once (mouse and keyboard permission, firewall) and starts in the background at every login.
+   The pairing PIN shows up as a notification (and in the log) when the phone first connects.
 2. **Phone / iPad**: copy `ipad/RemotePad.swiftpm` to the iPad (Files, iCloud Drive or AirDrop) and open it in
    Swift Playgrounds, then press Run. On a Mac you can open the same folder in Xcode and run it on an iPhone.
    Allow Local Network access when iOS asks.
 3. The app opens on **Devices** the first time: pick the laptop under "On this network" (or Add by IP),
-   type the PIN from the laptop console, done. Next launches reconnect by themselves.
+   type the PIN the laptop shows, done. Next launches reconnect by themselves.
 
 ## Screens
 
@@ -48,8 +54,9 @@ Pairing tokens are in the Keychain. Settings export: `remotepad-settings-YYYY-MM
 
 ## Notes
 
-- Built and syntax checked without a Mac. The Windows agent compiles with zero warnings. The Swift files pass a
-  syntax check but have not been compiled against the iOS SDK yet, so the first Playgrounds build may flag a few
-  small type errors; they will point at exact lines.
+- Built and syntax checked without a Mac. The agent compiles with zero warnings for Windows and Linux, and the
+  Linux build passes `agent/tools/e2e_test.py`. The Swift files pass a syntax check but have not been compiled
+  against the iOS SDK yet, so the first Playgrounds build may flag a few small type errors; they will point at
+  exact lines.
 - If Playgrounds rewrites `Package.swift`, make sure the `.localNetwork(...)` capability with `_remotepad._tcp` is still there,
   otherwise discovery and connections are blocked by iOS.

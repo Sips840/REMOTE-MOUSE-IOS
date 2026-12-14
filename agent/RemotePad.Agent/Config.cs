@@ -23,7 +23,11 @@ class Config
     public List<string> HiddenApps { get; set; } = new();
     public bool SendTo { get; set; } = true;
 
+#if WINDOWS
     public static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RemotePad");
+#else
+    public static string Dir => Path.Combine(Xdg.ConfigHome, "RemotePad");
+#endif
     static string FilePath => Path.Combine(Dir, "config.json");
 
     public static readonly JsonSerializerOptions Json = Frozen(new()

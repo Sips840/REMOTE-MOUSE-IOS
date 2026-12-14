@@ -43,12 +43,6 @@ class Session
 
     static readonly JsonObject NoReply = new();
 
-    static readonly Dictionary<string, ushort> mediaKeys = new()
-    {
-        ["play_pause"] = 0xB3, ["next"] = 0xB0, ["prev"] = 0xB1, ["stop"] = 0xB2,
-        ["vol_up"] = 0xAF, ["vol_down"] = 0xAE, ["mute"] = 0xAD,
-    };
-
     readonly TcpClient client;
     readonly NetworkStream stream;
     readonly Server server;
@@ -252,9 +246,7 @@ class Session
                 return null;
 
             case "media":
-                var a = Str(m, "a");
-                if (!mediaKeys.TryGetValue(a, out var vk)) throw new UserError($"Unknown media action '{a}'");
-                Input.TapVk(vk);
+                Input.Media(Str(m, "a"));
                 PushMediaSoon();
                 return null;
             case "vol.set":
@@ -351,7 +343,7 @@ class Session
             case "fs.roots": return new JsonObject { ["t"] = "fs.roots", ["items"] = Files.Roots() };
             case "fs.list": return Files.List(Str(m, "root"), OptStr(m, "path") ?? "");
             case "file.reveal":
-                Log.Info($"Showing {Files.Reveal(Str(m, "root"), Str(m, "path"))} in Explorer");
+                Log.Info($"Showing {Files.Reveal(Str(m, "root"), Str(m, "path"))} in {Files.Manager}");
                 return Ok();
             case "file.open":
                 Log.Say($"Opening {Files.Open(Str(m, "root"), Str(m, "path"))}");
@@ -551,7 +543,11 @@ class Session
     {
         if (!Uri.TryCreate(u.Trim(), UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
             throw new UserError("Only http and https links can be opened");
+#if WINDOWS
         using var _ = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
+#else
+        Tool.Start("xdg-open", uri.AbsoluteUri);
+#endif
         return uri.AbsoluteUri;
     }
 

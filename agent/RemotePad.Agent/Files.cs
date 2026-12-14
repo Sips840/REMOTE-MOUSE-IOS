@@ -1,9 +1,10 @@
-using System.Diagnostics;
 using System.Text.Json.Nodes;
 
 namespace RemotePad;
 
-static class Files
+// fs.roots / fs.list and the path checks for the data connection. Folder locations, opening and showing files
+// are per platform (Windows/Files.cs, Linux/Files.cs).
+static partial class Files
 {
     public const int MaxList = 2000;
 
@@ -13,19 +14,11 @@ static class Files
         ("videos", "Videos"), ("music", "Music"), ("received", "Received"),
     };
 
-    static readonly HashSet<string> blocked = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ".exe", ".com", ".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".msi", ".msp",
-        ".scr", ".lnk", ".reg", ".jar", ".hta", ".cpl", ".pif", ".appx", ".msix",
-        // Not in the spec list but they run things just the same.
-        ".url", ".msc", ".scf", ".application", ".appref-ms", ".settingcontent-ms", ".ps1xml", ".psd1", ".vb", ".ws",
-        ".chm", ".inf", ".sct", ".gadget", ".msixbundle", ".appxbundle",
-    };
-
-    // Everything Windows forbids in a file name except the two separators, which the path may use.
+    // Everything the OS forbids in a file name except the two separators, which the path may use.
     static readonly char[] badPathChars = Path.GetInvalidFileNameChars().Where(c => c is not ('/' or '\\')).ToArray();
 
-    public static string Downloads => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+    static readonly char sep = Path.DirectorySeparatorChar;
+    static readonly StringComparison pathCase = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
     public static string Received
     {
@@ -49,18 +42,6 @@ static class Files
         return items;
     }
 
-    static string RootDir(string id) => id switch
-    {
-        "desktop" => Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
-        "documents" => Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
-        "downloads" => Downloads,
-        "pictures" => Environment.GetFolderPath(Environment.SpecialFolder.MyPictures),
-        "videos" => Environment.GetFolderPath(Environment.SpecialFolder.MyVideos),
-        "music" => Environment.GetFolderPath(Environment.SpecialFolder.MyMusic),
-        "received" => Received,
-        _ => throw new UserError($"Unknown folder '{id}'"),
-    };
-
     // Full path for root + relative path, refusing anything that could land outside the root.
     public static string Resolve(string root, string path)
     {
@@ -74,12 +55,14 @@ static class Files
         var dotsOnly = path.Split('/', '\\').Any(seg => seg.Length > 0 && seg.All(ch => ch == '.'));
         if (Path.IsPathRooted(path) || dotsOnly || path.IndexOfAny(badPathChars) >= 0)
             throw new UserError("That path isn't allowed");
-        var full = Path.GetFullPath(Path.Combine(dir, path.Replace('/', '\\')));
-        var prefix = dir.EndsWith('\\') ? dir : dir + '\\';
-        if (!full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) throw new UserError("That path isn't allowed");
+        // Both slashes count as separators everywhere, so the phone never makes a Linux file with a \ in its name.
+        var full = Path.GetFullPath(Path.Combine(dir, path.Replace('/', sep).Replace('\\', sep)));
+        var prefix = dir.EndsWith(sep) ? dir : dir + sep;
+        if (!full.StartsWith(prefix, pathCase)) throw new UserError("That path isn't allowed");
         return full;
     }
 
+    // Hidden on Linux is a name starting with a dot; .NET reports that as FileAttributes.Hidden too.
     static bool Hidden(FileAttributes a) => (a & (FileAttributes.Hidden | FileAttributes.System)) != 0;
 
     // fs.list never shows hidden or system entries, so typing a path through one doesn't work either.
@@ -88,7 +71,7 @@ static class Files
     {
         var dir = Resolve(root, "");
         var cur = dir;
-        foreach (var part in Path.GetRelativePath(dir, full).Split('\\'))
+        foreach (var part in Path.GetRelativePath(dir, full).Split(sep))
         {
             if (part is "" or ".") continue;
             cur = Path.Combine(cur, part);
@@ -129,7 +112,7 @@ static class Files
         }
         catch (UnauthorizedAccessException)
         {
-            throw new UserError("Windows won't let RemotePad read that folder");
+            throw new UserError(NoRead);
         }
 
         entries.Sort((a, b) => a.Dir != b.Dir ? (a.Dir ? -1 : 1) : string.Compare(a.Name, b.Name, StringComparison.CurrentCultureIgnoreCase));
@@ -147,27 +130,6 @@ static class Files
         var reply = new JsonObject { ["t"] = "fs.list", ["root"] = root, ["path"] = path, ["items"] = items };
         if (entries.Count > MaxList) reply["more"] = true;
         return reply;
-    }
-
-    public static string Reveal(string root, string path)
-    {
-        var full = Resolve(root, path);
-        if (!File.Exists(full) && !Directory.Exists(full)) throw new UserError("That file doesn't exist anymore");
-        CheckVisible(root, full);
-        // explorer wants the quotes around the path only, which ArgumentList can't express. The path can't
-        // contain a quote: Resolve refuses it and it exists on disk.
-        using var _ = Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{full}\"") { UseShellExecute = false });
-        return full;
-    }
-
-    public static string Open(string root, string path)
-    {
-        var full = ResolveFile(root, path);
-        // Checked on the resolved path: Windows drops trailing dots and spaces, so "x.exe." is x.exe.
-        if (blocked.Contains(Path.GetExtension(full)))
-            throw new UserError("RemotePad won't open programs or scripts remotely; use Show in folder instead");
-        using var _ = Process.Start(new ProcessStartInfo(full) { UseShellExecute = true });
-        return full;
     }
 
     public static string Size(long bytes) => bytes switch

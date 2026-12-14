@@ -1,10 +1,10 @@
-"""Placeholder app icon for the Windows agent: windows/RemotePad.Agent/app.ico.
+"""Placeholder app icon for the agent: agent/RemotePad.Agent/app.ico (Windows exe icon, and the Linux app menu icon).
 
 A charcoal rounded square with a soft orange glowing ring and a white cursor. Every size is drawn on its own
 (8x supersampled, then scaled down) so the small ones stay crisp. Needs Pillow:
 
     python3 -m pip install Pillow
-    python3 windows/tools/make_icon.py
+    python3 agent/tools/make_icon.py
 """
 import os
 import sys

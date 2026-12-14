@@ -2,15 +2,12 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using NAudio.CoreAudioApi;
 using Windows.Media.Control;
 
 namespace RemotePad;
-
-record NowPlaying(string? Title, string? Artist, string? App, bool Playing, double? Pos, double? Dur, string ArtId);
 
 // Undocumented, but it's what the Sound settings page itself uses to change the default device. Only the
 // vtable order matters for the methods we never call.
@@ -34,18 +31,13 @@ interface IPolicyConfig
 [ComImport, Guid("870af99c-171d-4f9e-af0d-e63df40c2bc9")]
 class PolicyConfigClient { }
 
-static class Audio
+static partial class Audio
 {
-    public const string NoDevice = "No audio device";
     const int ArtMax = 300;
     const long ArtMaxBytes = 10 * 1024 * 1024;
 
     static GlobalSystemMediaTransportControlsSessionManager? manager;
     static long managerRetry;
-
-    // Last cover art read: id is a hash of the original thumbnail bytes, b64 the shrunk JPEG.
-    static readonly object artGate = new();
-    static string? artId, artB64;
 
     // Runs fn against the default output, or returns null when there isn't one.
     static T? WithDefault<T>(Func<MMDevice, T> fn)
@@ -258,12 +250,6 @@ static class Audio
         return id;
     }
 
-    // The base64 JPEG for an id from NowPlaying, if it's still the current art.
-    public static string? ArtFor(string id)
-    {
-        lock (artGate) return id == artId ? artB64 : null;
-    }
-
     static string? Shrink(byte[] bytes)
     {
         try
@@ -294,8 +280,6 @@ static class Audio
         }
     }
 
-    static string Hash(byte[] data) => Convert.ToHexString(SHA1.HashData(data))[..16].ToLowerInvariant();
-
     public static async Task<string> Seek(double secs)
     {
         GlobalSystemMediaTransportControlsSession? session;
@@ -317,8 +301,6 @@ static class Audio
         if (!await session.TryChangePlaybackPositionAsync(target.Ticks)) throw new UserError($"{app} didn't accept the new position");
         return app;
     }
-
-    static string? Blank(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 
     static readonly Dictionary<string, string> knownApps = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -352,29 +334,5 @@ static class Audio
         if (dot >= 0 && dot < s.Length - 1) s = s[(dot + 1)..];
         if (knownApps.TryGetValue(s, out var known)) return known;
         return s.Length > 0 ? char.ToUpperInvariant(s[0]) + s[1..] : aumid;
-    }
-
-    // `media` message body (without t/ref), also reused by info.
-    public static async Task<JsonObject> Media()
-    {
-        var (device, volume, muted) = State();
-        var o = new JsonObject { ["t"] = "media", ["device"] = device, ["volume"] = volume, ["muted"] = muted };
-        if (await Playing() is NowPlaying np)
-        {
-            if (np.Title != null) o["title"] = np.Title;
-            if (np.Artist != null) o["artist"] = np.Artist;
-            if (np.App != null) o["app"] = np.App;
-            o["playing"] = np.Playing;
-            Extras(o, np);
-        }
-        return o;
-    }
-
-    // pos / dur / artId, shared by `media` and `info.media`. `art` itself is added per session.
-    public static void Extras(JsonObject o, NowPlaying np)
-    {
-        if (np.Pos != null) o["pos"] = np.Pos;
-        if (np.Dur != null) o["dur"] = np.Dur;
-        o["artId"] = np.ArtId;
     }
 }

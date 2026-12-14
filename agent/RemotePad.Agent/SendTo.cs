@@ -56,58 +56,11 @@ static class Offers
     static JsonObject Msg(Offer o) => new() { ["t"] = "file.offer", ["id"] = o.Id, ["name"] = o.Name, ["size"] = o.Size };
 }
 
-// Explorer's "Send to > RemotePad": a shortcut that runs `RemotePad.exe --send <files>`, which hands the
-// paths to the running agent over a named pipe. The same pipe takes control lines from a second RemotePad.exe
-// (installer, update, double start): "::quit" and "::show".
-static class SendTo
+// `--send <files>` hands the paths to the running agent over a named pipe (a Unix socket on Linux). The same pipe
+// takes control lines from a second RemotePad (installer, update, double start): "::quit", "::show" and "::status".
+// What puts `--send` into the file manager is per platform.
+static partial class SendTo
 {
-    const string PipeName = "RemotePad.Send";
-
-    static string LinkPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-        "Microsoft", "Windows", "SendTo", "RemotePad.lnk");
-
-    // --sendto on|off. Remembered in config.json so a normal start doesn't put it back.
-    public static string Set(bool on)
-    {
-        Config.Current.SendTo = on;
-        Config.Save();
-        string msg;
-        if (on) msg = Create() ? "RemotePad is in Explorer's Send to menu" : "Couldn't add RemotePad to Explorer's Send to menu, see the log";
-        else
-        {
-            Remove();
-            msg = "Removed RemotePad from Explorer's Send to menu";
-        }
-        Log.Say(msg);
-        return msg;
-    }
-
-    public static void Remove()
-    {
-        if (File.Exists(LinkPath)) File.Delete(LinkPath);
-    }
-
-    // Points the shortcut at exe, this process by default.
-    public static bool Create(string? exe = null)
-    {
-        exe ??= Environment.ProcessPath;
-        if (exe == null || Path.GetFileNameWithoutExtension(exe).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
-        {
-            Log.Debug("Not running as RemotePad.exe, no Send to shortcut");
-            return false;
-        }
-        try
-        {
-            if (Setup.Link(LinkPath, exe, "--send", "Send files to your phone with RemotePad")) Log.Info($"Send to shortcut written: {LinkPath}");
-            return true;
-        }
-        catch (Exception ex)
-        {
-            Log.Warn($"Couldn't add RemotePad to Explorer's Send to menu: {ex.Message}");
-            return false;
-        }
-    }
-
     // The `--send` side. Runs in its own short lived process started by Explorer, with no window: the running
     // agent shows the result as a tray notification. Returns a message only when something went wrong.
     public static async Task<string?> Client(string[] args)
@@ -125,7 +78,7 @@ static class SendTo
 
         try
         {
-            if (await Ask(files) == null) return "RemotePad isn't running on this PC. Start it from the Start menu, then use Send to again.";
+            if (await Ask(files) == null) return NotRunning;
             return null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException)
@@ -150,7 +103,8 @@ static class SendTo
         foreach (var line in lines) await w.WriteLineAsync(line);
         await w.WriteLineAsync(); // blank line = that's all
         await w.FlushAsync();
-        using var r = new StreamReader(pipe, Encoding.UTF8);
+        // leaveOpen on both: disposing the reader first would close the pipe under the writer's final flush.
+        using var r = new StreamReader(pipe, Encoding.UTF8, false, 1024, leaveOpen: true);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         return await r.ReadLineAsync(timeout.Token) ?? "";
     }
@@ -227,6 +181,7 @@ static class SendTo
         }
 
         var reply = control is "::quit" or "::show" ? "ok"
+            : control == "::status" ? (server.Active is Session s ? $"connected to {s.Name}" : "waiting for a phone")
             : control != null ? "unknown command"
             : added == 0 ? "Nothing to send."
             : now == added ? $"Sent {added} file(s) to your phone"
@@ -246,6 +201,8 @@ static class SendTo
                 break;
             case "::show":
                 Tray.Note("RemotePad is already running in the tray");
+                break;
+            case "::status":
                 break;
             case null when added > 0:
                 Tray.Note(reply);
