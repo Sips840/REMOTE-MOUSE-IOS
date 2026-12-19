@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ember</title>
+  <meta name="theme-color" content="#0b0b10">
+  <link rel="manifest" href="/static/manifest.webmanifest">
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <div id="offline-banner" class="banner" hidden>
+    <span><strong>Can't reach the Ember server.</strong> Start it with <code>Start Ember.cmd</code> (or <code>python -m ember</code>). Showing your cached history.</span>
+    <button class="btn small" data-action="retry-health">Retry</button>
+  </div>
+
+  <div class="app">
+    <!-- ============================ Sidebar: history ============================ -->
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <div class="brand-orb" aria-hidden="true"></div>
+        <div>
+          <div class="brand-name" id="brand-name">EMBER</div>
+          <div class="brand-sub">Your voice AI, running on your PC</div>
+        </div>
+      </div>
+      <button class="btn primary block" data-action="new-chat" title="New conversation (Ctrl+Shift+O)">
+        <svg class="i"><use href="#i-plus"/></svg> New conversation
+      </button>
+
+      <div class="search">
+        <svg class="i"><use href="#i-search"/></svg>
+        <input id="history-search" type="search" placeholder="Search conversations" autocomplete="off" aria-label="Search conversations">
+      </div>
+      <details class="filters" id="date-filters">
+        <summary>Filter by date</summary>
+        <div class="filter-row">
+          <label>From <input type="date" id="filter-from"></label>
+          <label>To <input type="date" id="filter-to"></label>
+        </div>
+        <div class="filter-presets">
+          <button class="chip" data-range="today">Today</button>
+          <button class="chip" data-range="7">7 days</button>
+          <button class="chip" data-range="30">30 days</button>
+          <button class="chip" data-range="clear">Clear</button>
+        </div>
+      </details>
+
+      <nav class="tabs" role="tablist" aria-label="Conversation views">
+        <button role="tab" data-view="active" class="active">Chats</button>
+        <button role="tab" data-view="pinned">Pinned</button>
+        <button role="tab" data-view="archived">Archived</button>
+        <button role="tab" data-view="trash">Trash</button>
+      </nav>
+      <div class="conv-list" id="conv-list" aria-live="polite"></div>
+      <div class="sidebar-foot">
+        <span id="conv-count"></span>
+        <button class="link" data-action="backup">Back up all data</button>
+      </div>
+    </aside>
+
+    <!-- ============================== Main stage ============================== -->
+    <main class="main">
+      <header class="topbar">
+        <button class="icon-btn mobile-only" data-action="toggle-sidebar" aria-label="Show history"><svg class="i"><use href="#i-menu"/></svg></button>
+        <h1 id="conv-title" class="conv-title" title="Click to rename">New conversation</h1>
+        <span id="model-pill" class="pill">Checking...</span>
+        <div class="top-actions">
+          <div class="menu-wrap">
+            <button class="icon-btn" data-action="export-menu" aria-label="Export conversation" title="Export this conversation"><svg class="i"><use href="#i-download"/></svg></button>
+            <div class="menu" id="export-menu" hidden>
+              <button data-export="pdf">PDF document</button>
+              <button data-export="docx">Word (.docx)</button>
+              <button data-export="csv">Spreadsheet (.csv)</button>
+              <button data-export="md">Markdown</button>
+              <button data-export="json">JSON</button>
+            </div>
+          </div>
+          <button class="icon-btn" data-panel="calendar" title="Calendar"><svg class="i"><use href="#i-calendar"/></svg></button>
+          <button class="icon-btn" data-panel="notes" title="Notes"><svg class="i"><use href="#i-note"/></svg></button>
+          <button class="icon-btn" data-panel="sheets" title="Spreadsheet doctor"><svg class="i"><use href="#i-sheet"/></svg></button>
+          <button class="icon-btn" data-panel="activity" title="Activity log"><svg class="i"><use href="#i-activity"/></svg></button>
+          <button class="icon-btn" data-panel="settings" title="Settings"><svg class="i"><use href="#i-settings"/></svg></button>
+        </div>
+      </header>
+
+      <section class="stage" id="stage">
+        <div class="orb-wrap" id="orb-wrap">
+          <canvas id="orb" aria-hidden="true"></canvas>
+          <div class="orb-state" id="orb-state" aria-live="polite">Ready</div>
+          <div class="interim" id="interim" aria-live="polite"></div>
+        </div>
+
+        <div class="welcome" id="welcome">
+          <h2>Hi, I'm <span class="accent" id="welcome-name">Ember</span>.</h2>
+          <p>Tap the mic, turn on hands-free and say "<span id="welcome-wake">Ember</span>", or just type.</p>
+          <div class="suggestions" id="suggestions">
+            <button class="chip" data-suggest="Open Spotify">Open Spotify</button>
+            <button class="chip" data-suggest="What's on my calendar this week?">What's on my calendar?</button>
+            <button class="chip" data-suggest="Take a note that the meeting moved to Friday">Take a note</button>
+            <button class="chip" data-suggest="How's my battery?">How's my PC?</button>
+            <button class="chip" data-panel="sheets">Fix a spreadsheet</button>
+          </div>
+          <div class="setup-card" id="setup-card" hidden>
+            <strong>Give Ember a brain for open questions</strong>
+            <p>Built-in commands already work offline. For everything else, paste a free NVIDIA key or connect Ollama.</p>
+            <button class="btn primary small" data-panel="settings">Set up in 1 minute</button>
+          </div>
+        </div>
+
+        <ol class="messages" id="messages" aria-live="polite"></ol>
+      </section>
+
+      <footer class="composer-wrap">
+        <div class="progress" id="turn-progress" hidden>
+          <div class="progress-steps" id="progress-steps"></div>
+          <div class="progress-bar"><div class="progress-fill" id="progress-fill"></div></div>
+        </div>
+        <form class="composer" id="composer" autocomplete="off">
+          <button type="button" class="mic" id="mic-btn" aria-label="Talk (Ctrl+Space)" title="Talk (Ctrl+Space)">
+            <svg class="i"><use href="#i-mic"/></svg>
+          </button>
+          <textarea id="input" rows="1" placeholder="Ask Ember anything, or say a command" aria-label="Message"></textarea>
+          <button type="submit" class="send" id="send-btn" aria-label="Send (Enter)"><svg class="i"><use href="#i-send"/></svg></button>
+        </form>
+        <div class="composer-meta">
+          <label class="switch" title="Listen for the wake word">
+            <input type="checkbox" id="handsfree">
+            <span class="slider"></span>
+            <span>Hands-free ("<span id="wake-label">ember</span>")</span>
+          </label>
+          <label class="switch" title="Read replies aloud">
+            <input type="checkbox" id="speak-toggle">
+            <span class="slider"></span>
+            <span>Speak replies</span>
+          </label>
+          <span class="draft-state" id="draft-state"></span>
+        </div>
+      </footer>
+    </main>
+  </div>
+
+  <!-- ================================ Panels ================================ -->
+  <div class="scrim" id="scrim" hidden></div>
+  <aside class="panel" id="panel" hidden aria-modal="true" role="dialog" aria-labelledby="panel-title">
+    <header class="panel-head">
+      <h2 id="panel-title"></h2>
+      <button class="icon-btn" data-action="close-panel" aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button>
+    </header>
+    <div class="panel-body" id="panel-body"></div>
+  </aside>
+
+  <div class="overlay" id="overlay" hidden>
+    <div class="overlay-card">
+      <div class="spinner"></div>
+      <div id="overlay-text">Working...</div>
+      <div class="progress-bar"><div class="progress-fill" id="overlay-fill"></div></div>
+    </div>
+  </div>
+
+  <div class="toasts" id="toasts" aria-live="assertive"></div>
+  <input type="file" id="file-picker" hidden>
+
+  <!-- ================================ Icons ================================= -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+      <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol>
+      <symbol id="i-send" viewBox="0 0 24 24"><path d="M4 12 20 4l-6 16-3-7-7-1z"/></symbol>
+      <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></symbol>
+      <symbol id="i-note" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/></symbol>
+      <symbol id="i-sheet" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 4v16"/></symbol>
+      <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol>
+      <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></symbol>
+      <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+      <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></symbol>
+      <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+      <symbol id="i-speaker" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></symbol>
+      <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
+      <symbol id="i-retry" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 3-6.2M4 4v4h4"/></symbol>
+      <symbol id="i-tool" viewBox="0 0 24 24"><path d="M14 6a4 4 0 0 0 5 5l-8 8a2 2 0 0 1-3-3l8-8a4 4 0 0 0-2-2z"/></symbol>
+    </defs>
+  </svg>
+
+  <script src="/static/orb.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

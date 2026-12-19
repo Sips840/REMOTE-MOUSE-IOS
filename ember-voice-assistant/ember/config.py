@@ -1,0 +1,107 @@
+"""Paths, constants and default settings.
+
+Everything Ember stores lives in one data folder so it is easy to back up:
+  Windows: %APPDATA%\\Ember
+  macOS / Linux: ~/.ember
+Override with the EMBER_HOME environment variable.
+"""
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+APP_NAME = "Ember"
+VERSION = "0.1.0"
+
+# Ember is local-first: the server only ever binds to the loopback interface.
+HOST = "127.0.0.1"
+DEFAULT_PORT = int(os.environ.get("EMBER_PORT", "8765"))
+
+WEB_DIR = Path(__file__).resolve().parent / "web"
+
+PROVIDERS = {
+    "nvidia": {
+        "label": "NVIDIA (free API key, Nemotron)",
+        "base_url": "https://integrate.api.nvidia.com/v1",
+        "default_model": "nvidia/llama-3.3-nemotron-super-49b-v1",
+        "needs_key": True,
+        "key_url": "https://build.nvidia.com",
+    },
+    "ollama": {
+        "label": "Ollama (fully offline, runs on this PC)",
+        "base_url": "http://127.0.0.1:11434/v1",
+        "default_model": "qwen3:4b",
+        "needs_key": False,
+        "key_url": "https://ollama.com/download",
+    },
+    "custom": {
+        "label": "Any OpenAI-compatible endpoint",
+        "base_url": "http://127.0.0.1:1234/v1",
+        "default_model": "local-model",
+        "needs_key": False,
+        "key_url": "",
+    },
+    "none": {
+        "label": "No model (built-in commands only)",
+        "base_url": "",
+        "default_model": "",
+        "needs_key": False,
+        "key_url": "",
+    },
+}
+
+DEFAULT_SETTINGS: dict = {
+    "assistant_name": "Ember",
+    "wake_word": "ember",
+    "provider": "nvidia",
+    "fallback_provider": "ollama",
+    "nvidia_api_key": "",
+    "nvidia_model": PROVIDERS["nvidia"]["default_model"],
+    "ollama_model": PROVIDERS["ollama"]["default_model"],
+    "ollama_base_url": PROVIDERS["ollama"]["base_url"],
+    "custom_base_url": PROVIDERS["custom"]["base_url"],
+    "custom_model": PROVIDERS["custom"]["default_model"],
+    "custom_api_key": "",
+    "temperature": 0.4,
+    "speak_replies": True,
+    "voice_name": "",
+    "voice_rate": 1.0,
+    "stt_engine": "browser",  # "browser" or "whisper" (offline, needs faster-whisper)
+    "whisper_model": "base.en",
+    "search_engine": "https://duckduckgo.com/?q={query}",
+    "app_aliases": {},  # {"budget": "C:\\Users\\me\\Documents\\budget.xlsx"}
+    "dry_run_actions": False,  # describe PC actions instead of doing them
+    "history_turns": 12,
+    "onboarded": False,
+}
+
+SECRET_KEYS = {"nvidia_api_key", "custom_api_key"}
+
+
+def data_dir() -> Path:
+    env = os.environ.get("EMBER_HOME")
+    if env:
+        path = Path(env).expanduser()
+    elif sys.platform.startswith("win"):
+        path = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming")) / APP_NAME
+    else:
+        path = Path.home() / ".ember"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def db_path() -> Path:
+    return data_dir() / "ember.db"
+
+
+def exports_dir() -> Path:
+    path = data_dir() / "exports"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def uploads_dir() -> Path:
+    path = data_dir() / "uploads"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
