@@ -3,16 +3,23 @@ using System.Text.RegularExpressions;
 
 namespace RemotePad;
 
-// Open windows through wmctrl, X11 only: Wayland gives no program a list of other apps' windows.
+// Open windows: wmctrl on X11. Wayland gives no program a list of other apps' windows, except on GNOME through
+// the "Window Calls" Shell extension (extensions.gnome.org), which exports them on D-Bus.
 static class WinList
 {
     record Win(string Id, int Pid, string Instance, string Class, string Title);
 
+    const string Ext = "org.gnome.Shell.Extensions.Windows";
+
     static readonly Dictionary<string, string?> iconCache = new();
+
+    static string NoWayland => Xdg.Gnome
+        ? "On GNOME Wayland, install the 'Window Calls' GNOME extension (extensions.gnome.org) to switch windows from your phone"
+        : "Switching windows isn't available on this Wayland desktop yet";
 
     static List<Win> Enumerate()
     {
-        if (Xdg.Wayland) throw new UserError("Switching windows isn't available on Wayland yet");
+        if (Xdg.Wayland) return Calls() ?? throw new UserError(NoWayland);
         if (!Xdg.X11) throw new UserError("No desktop session to list windows from");
         var r = Tool.Run("wmctrl", "-lpx") ?? throw new UserError("Switching windows needs wmctrl (install the wmctrl package)");
         if (!r.Ok) throw new UserError($"wmctrl failed: {r.Err}");
@@ -29,6 +36,43 @@ static class WinList
         }
         return list;
     }
+
+    static Result? Call(string method, params string[] args) =>
+        Tool.Run("gdbus", new[] { "call", "--session", "--dest", "org.gnome.Shell", "--object-path", "/org/gnome/Shell/Extensions/Windows",
+            "--method", $"{Ext}.{method}" }.Concat(args), null, 3000);
+
+    // Window Calls' List: ('[{"id": 123, "wm_class": "firefox", "window_type": 0, ...}]',). Newer versions leave the
+    // title out and have GetTitle(id) for it. Null when the extension isn't there (or isn't enabled).
+    static List<Win>? Calls()
+    {
+        if (Call("List") is not { Ok: true } r || Tool.Unquote(r.Out) is not string json) return null;
+        JsonArray? arr;
+        try
+        {
+            arr = JsonNode.Parse(json) as JsonArray;
+        }
+        catch (System.Text.Json.JsonException ex)
+        {
+            Log.Debug($"Window Calls sent something that isn't JSON: {ex.Message}");
+            return null;
+        }
+        var list = new List<Win>();
+        foreach (var w in arr?.OfType<JsonObject>() ?? Enumerable.Empty<JsonObject>())
+        {
+            if (w["window_type"] is JsonValue t && t.TryGetValue<int>(out var type) && type != 0) continue;
+            var id = w["id"]?.ToJsonString() ?? "";
+            if (id.Length == 0 || !id.All(char.IsAsciiDigit)) continue;
+            var title = Text(w, "title") ?? (Call("GetTitle", id) is { Ok: true } tr ? Tool.Unquote(tr.Out) : null);
+            if (string.IsNullOrWhiteSpace(title)) continue;
+            var cls = Text(w, "wm_class") ?? Text(w, "class") ?? "";
+            var inst = Text(w, "wm_class_instance") ?? Text(w, "class_instance") ?? cls;
+            var pid = w["pid"] is JsonValue pv && pv.TryGetValue<int>(out var p) ? p : 0;
+            list.Add(new Win(id, pid, inst, cls, title.Trim()));
+        }
+        return list;
+    }
+
+    static string? Text(JsonObject o, string key) => o[key] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
 
     public static JsonArray List()
     {
@@ -48,11 +92,17 @@ static class WinList
         return items;
     }
 
+    // Only ids from a fresh list get anywhere near a command line.
     static Win Find(string id) => Enumerate().FirstOrDefault(w => w.Id == id) ?? throw new UserError("That window is gone");
 
     public static string Focus(string id)
     {
         var w = Find(id);
+        if (Xdg.Wayland)
+        {
+            if (Call("Activate", w.Id) is { Ok: true }) return w.Title;
+            throw new UserError("Couldn't switch to that window");
+        }
         if (Tool.Run("wmctrl", "-ia", w.Id) is { Ok: true }) return w.Title;
         if (Tool.Run("xdotool", "windowactivate", Convert.ToInt64(w.Id, 16).ToString()) is { Ok: true }) return w.Title;
         throw new UserError("Couldn't switch to that window");
@@ -61,7 +111,8 @@ static class WinList
     public static string Close(string id)
     {
         var w = Find(id);
-        if (Tool.Run("wmctrl", "-ic", w.Id) is not { Ok: true }) throw new UserError("Couldn't ask that window to close");
+        var ok = Xdg.Wayland ? Call("Close", w.Id) is { Ok: true } : Tool.Run("wmctrl", "-ic", w.Id) is { Ok: true };
+        if (!ok) throw new UserError("Couldn't ask that window to close");
         return w.Title;
     }
 

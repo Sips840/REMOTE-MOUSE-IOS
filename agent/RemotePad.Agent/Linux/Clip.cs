@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -11,12 +12,32 @@ static partial class Clip
 
     static readonly object gate = new();
     static uint seq;
-    static string? lastHash, ownText;
+    static string? lastHash, ownText, lastText;
+    static long lastRead = -10_000;
+
+    // wl-paste on GNOME (see Reader): read at most every 2 s, or only after `wl-paste --watch` says it changed when
+    // the compositor supports that (GNOME without data control makes it exit straight away).
+    static Process? watcher;
+    static bool watchFailed;
+    static volatile bool changed = true;
+    static long lastAsk;
+    static Timer? idle;
 
     public static uint Seq
     {
         get
         {
+            var now = Environment.TickCount64;
+            if (Slow)
+            {
+                lastAsk = now;
+                if (Watching())
+                {
+                    if (!changed) return seq;
+                    changed = false;
+                }
+                else if (now - lastRead < 2000) return seq;
+            }
             var text = Read();
             var hash = text == null ? "" : Hash(text);
             lock (gate)
@@ -28,6 +49,52 @@ static partial class Clip
                 }
                 return seq;
             }
+        }
+    }
+
+    static bool Watching()
+    {
+        lock (gate)
+        {
+            if (watcher is { HasExited: false }) return true;
+            if (watchFailed) return false;
+            // The command reads (and drops) the offered data, then prints one line per change.
+            var p = Tool.Spawn("wl-paste", "--watch", "sh", "-c", "cat >/dev/null; echo changed");
+            if (p == null)
+            {
+                watchFailed = true;
+                return false;
+            }
+            p.OutputDataReceived += (_, e) =>
+            {
+                if (e.Data != null) changed = true;
+            };
+            if (p.WaitForExit(500))
+            {
+                Log.Debug("wl-paste --watch isn't supported here, reading the clipboard every 2 s instead");
+                watchFailed = true;
+                return false;
+            }
+            watcher = p;
+            changed = true;
+            if (idle == null)
+            {
+                idle = new Timer(_ => StopWatch(false), null, 5000, 5000);
+                AppDomain.CurrentDomain.ProcessExit += (_, _) => StopWatch(true);
+            }
+            return true;
+        }
+    }
+
+    // Stops the watcher once nobody has polled for 10 s (the phone unsubscribed or went away).
+    static void StopWatch(bool now)
+    {
+        lock (gate)
+        {
+            if (watcher == null || (!now && Environment.TickCount64 - lastAsk < 10_000)) return;
+            Tool.Kill(watcher);
+            watcher.Dispose();
+            watcher = null;
         }
     }
 
@@ -46,14 +113,14 @@ static partial class Clip
 
     // GNOME has no data-control protocol, so wl-paste has to pop up a surface to read; polling that every second
     // would flicker. Its XWayland clipboard is kept in sync, so X tools read there when they can.
-    static bool Gnome => Xdg.Desktops.Any(d => d.Contains("GNOME", StringComparison.OrdinalIgnoreCase));
-
     static string? Reader()
     {
-        if (Xdg.Wayland && !Gnome && Tool.Has("wl-paste")) return "wl-paste";
+        if (Xdg.Wayland && !Xdg.Gnome && Tool.Has("wl-paste")) return "wl-paste";
         if (Xdg.X11 && Tool.First("xclip", "xsel") is string x) return x;
         return Xdg.Wayland && Tool.Has("wl-paste") ? "wl-paste" : null;
     }
+
+    static bool Slow => Xdg.Wayland && Xdg.Gnome && Reader() == "wl-paste";
 
     static string? Writer()
     {
@@ -61,9 +128,11 @@ static partial class Clip
         return Xdg.X11 ? Tool.First("xclip", "xsel") : null;
     }
 
-    // Clipboard text, null when it holds none (or no tool can read it).
+    // Clipboard text, null when it holds none (or no tool can read it). The slow reader's last answer is reused for
+    // a second so the session's Seq then Get doesn't read twice.
     static string? Read()
     {
+        if (Slow && Environment.TickCount64 - lastRead < 1000) return lastText;
         var r = Reader() switch
         {
             "wl-paste" => Tool.Run("wl-paste", "--no-newline", "--type", "text"),
@@ -71,7 +140,8 @@ static partial class Clip
             "xsel" => Tool.Run("xsel", "--clipboard", "--output"),
             _ => null,
         };
-        return r is { Ok: true } ? r.Out : null;
+        lastRead = Environment.TickCount64;
+        return lastText = r is { Ok: true } ? r.Out : null;
     }
 
     public static string? Get() => Reader() == null ? throw new UserError(NoTool) : Read();
@@ -91,6 +161,7 @@ static partial class Clip
         {
             ownText = s;
             lastHash = Hash(s);
+            lastText = s;
         }
     }
 

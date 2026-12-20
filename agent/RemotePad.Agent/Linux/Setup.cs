@@ -93,12 +93,12 @@ static class Setup
             Say("Install RemotePad for your user? It then runs in the background, starts when you log in and shows up in the app menu.");
             if (!Yes("Install? (n runs it once from here)", true)) return true;
         }
-        Install(args);
+        Install(args, args.Contains("--with-helpers"));
         return false;
     }
 
     // Everything --install does. args are passed on to the installed copy (--port, --forget-all).
-    public static int Install(string[] args)
+    public static int Install(string[] args, bool withHelpers)
     {
         var update = File.Exists(Exe);
         Say(update ? $"Updating RemotePad to {Version}" : $"Installing RemotePad {Version} for {Environment.UserName}");
@@ -137,11 +137,14 @@ static class Setup
         }
         Log.Say(update ? $"Updated to {Version} in {Dir}" : $"Installed {Version} in {Dir}");
 
-        if (!File.Exists(Rule)) Privileged(Config.Current.Port);
-        else if (InputAllowed) Say("  Mouse and keyboard permission: already set up");
-        else Say("  Mouse and keyboard permission: set up, it takes effect after you log out and back in");
+        var pm = Helpers.Manager;
+        var pkgs = PickHelpers(pm, withHelpers);
+        var rule = !File.Exists(Rule);
+        if (rule || pkgs.Count > 0) Privileged(Config.Current.Port, rule, pm, pkgs);
+        if (!rule) Say(InputAllowed ? "  Mouse and keyboard permission: already set up"
+            : "  Mouse and keyboard permission: set up, it takes effect after you log out and back in");
 
-        var pass = args.Where(a => a is not ("--install" or "--portable" or "--background")).ToList();
+        var pass = args.Where(a => a is not ("--install" or "--portable" or "--background" or "--with-helpers")).ToList();
         if (!update) pass.Add("--installed");
         if (!StartBackground(Exe, pass))
         {
@@ -293,26 +296,49 @@ static class Setup
         return Tool.Start("/bin/sh", argv.ToArray());
     }
 
-    // The root part, as one fixed script so there's one password prompt. $1 / $2 are the two ports.
+    // The root part, as one fixed script so there's one password prompt. $1 / $2 are the two ports, $3 is 1 to set
+    // up uinput and the firewall, $4 the package manager and the rest packages from the Helpers table. Packages
+    // that fail don't fail the script; all at once first, then one by one so one bad name doesn't sink the others.
     const string RootScript = """
-        set -e
-        echo 'KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"' > /etc/udev/rules.d/60-remotepad-uinput.rules
-        echo uinput > /etc/modules-load.d/remotepad.conf
-        modprobe uinput || echo "modprobe uinput failed (it may be built into the kernel)"
-        udevadm control --reload-rules
-        udevadm trigger --name-match=uinput || udevadm trigger --subsystem-match=misc
-        if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q 'Status: active'; then
-          ufw allow "$1:$2/tcp" comment RemotePad
-          ufw allow 5353/udp comment mDNS
-          echo "ufw: allowed TCP $1-$2 and UDP 5353"
-        elif command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then
-          firewall-cmd --permanent --add-port="$1-$2/tcp"
-          firewall-cmd --permanent --add-service=mdns
-          firewall-cmd --reload
-          echo "firewalld: allowed TCP $1-$2 and mDNS in the default zone"
-        else
-          echo "No active ufw or firewalld, no firewall change needed"
+        p1=$1; p2=$2; rule=$3; pm=$4; shift 4
+        rc=0
+        if [ "$rule" = 1 ]; then
+          (
+            set -e
+            echo 'KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"' > /etc/udev/rules.d/60-remotepad-uinput.rules
+            echo uinput > /etc/modules-load.d/remotepad.conf
+            modprobe uinput || echo "modprobe uinput failed (it may be built into the kernel)"
+            udevadm control --reload-rules
+            udevadm trigger --name-match=uinput || udevadm trigger --subsystem-match=misc
+            if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q 'Status: active'; then
+              ufw allow "$p1:$p2/tcp" comment RemotePad
+              ufw allow 5353/udp comment mDNS
+              echo "ufw: allowed TCP $p1-$p2 and UDP 5353"
+            elif command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then
+              firewall-cmd --permanent --add-port="$p1-$p2/tcp"
+              firewall-cmd --permanent --add-service=mdns
+              firewall-cmd --reload
+              echo "firewalld: allowed TCP $p1-$p2 and mDNS in the default zone"
+            else
+              echo "No active ufw or firewalld, no firewall change needed"
+            fi
+          ) || rc=1
         fi
+        add() {
+          case "$pm" in
+            apt) DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends -o DPkg::Lock::Timeout=120 "$@" ;;
+            dnf) dnf install -y --setopt=install_weak_deps=False "$@" ;;
+            pacman) pacman -S --needed --noconfirm "$@" ;;
+            *) return 1 ;;
+          esac
+        }
+        if [ $# -gt 0 ] && ! add "$@"; then
+          if [ "$pm" = apt ]; then apt-get update -q || true; fi
+          failed=""
+          for p in "$@"; do add "$p" || failed="$failed $p"; done
+          if [ -n "$failed" ]; then echo "Couldn't install:$failed"; fi
+        fi
+        exit $rc
         """;
 
     const string RootRemoveScript = """
@@ -326,24 +352,58 @@ static class Setup
         fi
         """;
 
-    static bool AsRoot(string script, int port)
+    static bool AsRoot(string script, IEnumerable<string> args, int timeoutMs = 300_000)
     {
         var runner = Tool.Has("pkexec") && (Interactive || Xdg.X11 || Xdg.Wayland) ? "pkexec" : Tool.Has("sudo") ? "sudo" : null;
         if (Environment.UserName == "root") runner = null;
-        var args = new[] { "/bin/sh", "-c", script, "sh", port.ToString(), (port + 1).ToString() };
-        var code = runner == null ? Tool.Wait("/bin/sh", args[1..], null, 300_000) : Tool.Wait(runner, args, null, 300_000);
+        var argv = new[] { "/bin/sh", "-c", script, "sh" }.Concat(args).ToArray();
+        var code = runner == null ? Tool.Wait("/bin/sh", argv[1..], null, timeoutMs) : Tool.Wait(runner, argv, null, timeoutMs);
         return code == 0;
     }
 
-    static void Privileged(int port)
+    // The missing helper packages the user wants installed in the root step (yes by default in a terminal,
+    // --with-helpers otherwise). Empty when there's nothing to do or no known package manager.
+    static List<string> PickHelpers(string? pm, bool withHelpers)
     {
-        Say("  One step needs administrator rights, so you'll be asked for your password. It:");
-        Say($"    - adds {Rule}, which lets the logged in user");
-        Say("      create a virtual mouse and keyboard (/dev/uinput); that's how RemotePad moves the pointer and types,");
-        Say("      on X11 and Wayland alike");
-        Say("    - loads the uinput kernel module now and at every boot (/etc/modules-load.d/remotepad.conf)");
-        Say($"    - if ufw or firewalld is active, allows TCP {port}-{port + 1} (RemotePad) and UDP 5353 (so the phone finds the laptop)");
-        if (!AsRoot(RootScript, port))
+        var pkgs = Helpers.Packages(pm);
+        if (pkgs.Count == 0) return pkgs;
+        Say("  Helper tools that make more features work aren't installed yet:");
+        foreach (var line in Helpers.Describe(pm)) Say($"    - {line}");
+        if (pm == null)
+        {
+            Say($"  Install them with your package manager, for example: {Helpers.Command(null, pkgs)}");
+            return new();
+        }
+        if (Interactive ? Yes("  Install them now (same password prompt as below)?", true) : withHelpers) return pkgs;
+        Say($"  Skipped. Later: {Helpers.Command(pm, pkgs)}" + (Interactive ? "" : " (or remotepad --install --with-helpers)"));
+        return new();
+    }
+
+    static void Privileged(int port, bool rule, string? pm, List<string> pkgs)
+    {
+        Say("  One step needs administrator rights, so you'll be asked for your password once. It:");
+        if (rule)
+        {
+            Say($"    - adds {Rule}, which lets the logged in user");
+            Say("      create a virtual mouse and keyboard (/dev/uinput); that's how RemotePad moves the pointer and types,");
+            Say("      on X11 and Wayland alike");
+            Say("    - loads the uinput kernel module now and at every boot (/etc/modules-load.d/remotepad.conf)");
+            Say($"    - if ufw or firewalld is active, allows TCP {port}-{port + 1} (RemotePad) and UDP 5353 (so the phone finds the laptop)");
+        }
+        if (pkgs.Count > 0) Say($"    - installs {string.Join(' ', pkgs)} with {pm}");
+        var ok = AsRoot(RootScript, new[] { port.ToString(), (port + 1).ToString(), rule ? "1" : "0", pm ?? "none" }.Concat(pkgs),
+            pkgs.Count > 0 ? 1_200_000 : 300_000);
+        if (pkgs.Count > 0)
+        {
+            if (Helpers.StillMissing() is string still)
+            {
+                Log.Warn($"Helper tools still missing after installing {string.Join(' ', pkgs)}: {still}");
+                Say($"  Helper tools still missing: {still}. Try again later: {Helpers.Command(pm, Helpers.Packages(pm))}");
+            }
+            else Say("  Helper tools: installed");
+        }
+        if (!rule) return;
+        if (!ok)
         {
             Say("  That step didn't run (cancelled or failed). Everything except mouse and keyboard control works;");
             Say("  run remotepad --install again to retry it.");
@@ -364,7 +424,7 @@ static class Setup
 
         if (File.Exists(Rule) && Interactive
             && Yes("  Also remove the mouse and keyboard permission rule and the firewall opening? (asks for your password)", false))
-            Say(AsRoot(RootRemoveScript, Config.Current.Port) ? "  Removed" : "  Not removed");
+            Say(AsRoot(RootRemoveScript, new[] { Config.Current.Port.ToString(), (Config.Current.Port + 1).ToString() }) ? "  Removed" : "  Not removed");
         var wipe = Interactive && Yes($"  Also delete settings, paired phones and logs ({Config.Dir})?", false);
         if (Directory.Exists(Dir)) Directory.Delete(Dir, true);
         Log.Say("Uninstalled");
@@ -409,6 +469,7 @@ static class Setup
         string[] tools = { "playerctl", "pactl", "wpctl", "wl-copy", "xclip", "xsel", "wtype", "xdotool", "wmctrl", "notify-send",
             "avahi-publish-service", "grim", "gnome-screenshot", "spectacle", "scrot", "magick", "convert", "gio", "xdg-open" };
         Say($"Optional tools found: {string.Join(' ', tools.Where(Tool.Has))}");
+        Helpers.Report(Say);
         Say($"Settings: {Config.Dir}");
         Say($"Logs: {Log.Dir}");
         return 0;

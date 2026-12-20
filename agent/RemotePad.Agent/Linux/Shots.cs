@@ -22,8 +22,16 @@ static partial class Shots
         for (int n = 2; File.Exists(path); n++) path = Path.Combine(Dir, $"{stem} ({n}).png");
 
         var tries = new List<(string Tool, string[] Args)>();
+        // GNOME (42 and up) only lets allowlisted apps capture the screen; gnome-screenshot is one of them, and the
+        // Shell's own D-Bus call is the fallback (usually refused for us, but older GNOME allows it).
+        if (Xdg.Gnome)
+        {
+            tries.Add(("gnome-screenshot", new[] { "-f", path }));
+            tries.Add(("gdbus", new[] { "call", "--session", "--dest", "org.gnome.Shell.Screenshot", "--object-path", "/org/gnome/Shell/Screenshot",
+                "--method", "org.gnome.Shell.Screenshot.Screenshot", "false", "false", Tool.Gv(path) }));
+        }
         if (Xdg.Wayland) tries.Add(("grim", mon is { } g ? new[] { "-o", g.Name, path } : new[] { path }));
-        tries.Add(("gnome-screenshot", new[] { "-f", path }));
+        if (!Xdg.Gnome) tries.Add(("gnome-screenshot", new[] { "-f", path }));
         tries.Add(("spectacle", new[] { "-b", "-n", "-f", "-o", path }));
         tries.Add(("xfce4-screenshooter", new[] { "-f", "-s", path }));
         if (!Xdg.Wayland && Xdg.X11)
@@ -46,6 +54,10 @@ static partial class Shots
             Log.Debug($"{tool} took no screenshot: {r?.Err}");
             File.Delete(path);
         }
+        if (Xdg.Gnome)
+            throw new UserError(Tool.Has("gnome-screenshot")
+                ? "gnome-screenshot didn't take a screenshot; the RemotePad log says why"
+                : "GNOME only lets its own screenshot tool capture the screen. Install gnome-screenshot (sudo apt install gnome-screenshot) and try again");
         throw new UserError("No screenshot tool worked. Install gnome-screenshot, spectacle, grim (Sway, Hyprland) or scrot (X11)");
     }
 }

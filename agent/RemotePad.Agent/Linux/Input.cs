@@ -182,7 +182,8 @@ class Input
         }
         var bytes = Encoding.UTF8.GetBytes(s);
         var timeout = 5000 + s.Length * 30;
-        if (Xdg.Wayland && Tool.Run("wtype", new[] { "-" }, bytes, timeout) is { Ok: true }) return;
+        // GNOME has no virtual keyboard protocol, so wtype can only fail there.
+        if (Xdg.Wayland && !Xdg.Gnome && Tool.Run("wtype", new[] { "-" }, bytes, timeout) is { Ok: true }) return;
         if (!Xdg.Wayland && Xdg.X11 && Tool.Run("xdotool", new[] { "type", "--clearmodifiers", "--file", "-" }, bytes, timeout) is { Ok: true }) return;
         if (!Ready()) throw new UserError(Denied);
         PasteText(s);

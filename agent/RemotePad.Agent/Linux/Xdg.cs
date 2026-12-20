@@ -26,6 +26,8 @@ static class Xdg
     public static string[] Desktops =>
         (Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP") ?? "").Split(':', StringSplitOptions.RemoveEmptyEntries);
 
+    public static bool Gnome => Desktops.Any(d => d.Contains("GNOME", StringComparison.OrdinalIgnoreCase));
+
     // A user dir like DOWNLOAD from ~/.config/user-dirs.dirs (what xdg-user-dir reads), else ~/<fallback>.
     // Lines look like XDG_DOWNLOAD_DIR="$HOME/Downloads".
     public static string UserDir(string key, string fallback)

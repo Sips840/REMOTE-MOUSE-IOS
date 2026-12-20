@@ -28,6 +28,9 @@ static class Tool
 
     public static bool Has(string name) => Find(name) != null;
 
+    // After installing packages: look everything up again.
+    public static void Rescan() => found.Clear();
+
     // First of the names that is installed.
     public static string? First(params string[] names) => names.FirstOrDefault(Has);
 
@@ -165,6 +168,52 @@ static class Tool
             p.Kill(true);
         }
         catch (InvalidOperationException) { } // already gone
+    }
+
+    // A string as GVariant text for a gdbus argument.
+    public static string Gv(string s) => "'" + s.Replace("\\", "\\\\").Replace("'", "\\'") + "'";
+
+    // The first string in gdbus output like ('text',). GLib quotes with ' (or " when the text holds a ') and
+    // escapes the quote, backslashes, control characters (\n, \t...) and other unprintables (\u00ad, \U0001f600).
+    public static string? Unquote(string output)
+    {
+        var at = output.IndexOfAny(new[] { '\'', '"' });
+        if (at < 0) return null;
+        var quote = output[at];
+        var sb = new StringBuilder();
+        for (int i = at + 1; i < output.Length; i++)
+        {
+            var c = output[i];
+            if (c == quote) return sb.ToString();
+            if (c != '\\' || i + 1 >= output.Length)
+            {
+                sb.Append(c);
+                continue;
+            }
+            c = output[++i];
+            switch (c)
+            {
+                case 'a': sb.Append('\a'); break;
+                case 'b': sb.Append('\b'); break;
+                case 'f': sb.Append('\f'); break;
+                case 'n': sb.Append('\n'); break;
+                case 'r': sb.Append('\r'); break;
+                case 't': sb.Append('\t'); break;
+                case 'v': sb.Append('\v'); break;
+                case 'u' or 'U':
+                    var len = c == 'u' ? 4 : 8;
+                    if (i + len < output.Length && int.TryParse(output.AsSpan(i + 1, len), System.Globalization.NumberStyles.HexNumber, null, out var cp)
+                        && cp is >= 0 and <= 0x10FFFF and not (>= 0xD800 and <= 0xDFFF))
+                    {
+                        sb.Append(char.ConvertFromUtf32(cp));
+                        i += len;
+                    }
+                    else sb.Append(c);
+                    break;
+                default: sb.Append(c); break;
+            }
+        }
+        return null;
     }
 
     static ProcessStartInfo Psi(string exe, IEnumerable<string> args)
