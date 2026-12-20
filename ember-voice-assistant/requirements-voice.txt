@@ -1,3 +1,4 @@
 # Optional: fully offline speech-to-text (used when the browser has no speech engine
 # or when "Offline speech" is turned on in Settings). First use downloads a model.
 faster-whisper>=1.0
+sherpa-onnx>=1.10  # voice lock: recognise your voice, ignore music and other people

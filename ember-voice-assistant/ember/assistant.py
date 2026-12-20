@@ -99,7 +99,8 @@ class Assistant:
             if index > 0:
                 yield {"type": "status", "stage": "fallback", "label": f"Switching to {provider.label}"}
             try:
-                yield from self._model_turn(cid, provider, list(messages), float(settings.get("temperature", 0.4)))
+                yield from self._model_turn(cid, provider, list(messages), float(settings.get("temperature", 0.4)),
+                                            bool(settings.get("fast_replies", True)))
                 return
             except LLMError as exc:
                 errors.append(exc)
@@ -150,13 +151,14 @@ class Assistant:
                 out.append({"role": "assistant", "content": f"[{m['tool_name']}] {m['content']}"})
         return out[-turns * 2:]
 
-    def _model_turn(self, cid: str, provider: Provider, messages: list[dict], temperature: float) -> Iterator[dict]:
+    def _model_turn(self, cid: str, provider: Provider, messages: list[dict], temperature: float,
+                    fast: bool = True) -> Iterator[dict]:
         client = self.client_factory(provider)
         try:
             use_tools = True
             for _ in range(MAX_TOOL_ROUNDS):
                 yield {"type": "status", "stage": "thinking", "label": f"Thinking ({provider.model})"}
-                reply = client.complete(messages, TOOL_SCHEMAS if use_tools else None, temperature)
+                reply = client.complete(messages, TOOL_SCHEMAS if use_tools else None, temperature, fast)
                 if reply.get("tools_unsupported"):
                     use_tools = False
                 calls = reply.get("tool_calls") or []

@@ -474,6 +474,7 @@
     const list = $("#messages");
     list.replaceChildren(...state.messages.map(renderMessage));
     $("#stage").classList.toggle("has-messages", state.messages.length > 0);
+    document.body.classList.toggle("has-messages", state.messages.length > 0);
     scrollToEnd();
   }
 
@@ -666,6 +667,7 @@
             state.messages.push(ev.message);
             $("#messages").append(renderMessage(ev.message));
             $("#stage").classList.add("has-messages");
+            document.body.classList.add("has-messages");
             if (ev.message.role === "user") $("#messages").append(typing);
             if (ev.message.role === "assistant") finalReply = ev.message;
             scrollToEnd();
@@ -689,6 +691,7 @@
       setBusy(false);
       progressEnd();
       loadConversations();
+      loadStats();
     }
     if (gotError) {
       setOrb("error");
@@ -838,6 +841,7 @@
     const started = performance.now();
     let lastLoud = performance.now();
     let heard = false;
+    const recent = [];  // last ~2 s of loudness, to learn the background (music, fans)
     node.onaudioprocess = (e) => {
       const data = new Float32Array(e.inputBuffer.getChannelData(0));
       frames.push(data);
@@ -846,7 +850,10 @@
       const rms = Math.sqrt(sum / data.length);
       if (orb) orb.setLevel(Math.min(1, rms * 8));
       const now = performance.now();
-      if (rms > 0.015) { lastLoud = now; heard = true; }
+      recent.push(rms);
+      if (recent.length > 24) recent.shift();
+      const background = Math.min(...recent);
+      if (rms > Math.max(0.015, background * 1.8)) { lastLoud = now; heard = true; }
       // stop 1.5 s after you stop talking, after 5 s of nothing, or at 20 s
       if ((heard && now - lastLoud > 1500) || (!heard && now - started > 5000) || now - started > 20000) stopRecording();
     };
@@ -882,7 +889,9 @@
       const wav = encodeWav(r.frames, r.rate);
       const res = await upload("/api/transcribe", new File([wav], "clip.wav", { type: "audio/wav" }), "audio");
       setInterim("");
+      showIgnored(res);
       if (res.text) await sendText(res.text, "voice");
+      else if (res.ignored && res.ignored.length) { toast("I only heard other voices (music or people nearby), so I ignored them."); setOrb("idle"); }
       else { toast("I didn't catch that. Try again a little closer to the mic."); setOrb("idle"); }
     } catch (e) {
       setInterim("");
@@ -1035,7 +1044,7 @@
         setInterim("...");
         const wav = encodeWav(frames, ctx.sampleRate);
         upload("/api/transcribe", new File([wav], "phrase.wav", { type: "audio/wav" }), "audio")
-          .then((r) => handleHeard(r.text))
+          .then((r) => { showIgnored(r); handleHeard(r.text); })
           .catch((err) => {
             setInterim("");
             if (err.status === 501) {
@@ -1456,6 +1465,7 @@
       state.settings = await api("/api/settings", { method: "PUT", json: changes });
       store.set("settings", state.settings);
       applySettings();
+      renderVoiceChip();
       await refreshHealth();
       if (!quiet) toast("Settings saved.", { type: "success" });
       return true;
@@ -1533,6 +1543,9 @@
 
     // ---- actions
     const dry = el("input", { type: "checkbox", checked: s.dry_run_actions });
+    const fast = el("input", { type: "checkbox", checked: s.fast_replies });
+    const strictness = sel(s.voice_lock_strictness, [["relaxed", "Relaxed (fewer missed words)"], ["balanced", "Balanced"], ["strict", "Strict (ignores more background)"]]);
+    const voiceLockBox = el("div", { class: "card section" });
     const asApp = el("input", { type: "checkbox", checked: s.open_as_app });
     const searchEngine = el("input", { value: s.search_engine });
     const aliasBox = el("div", { class: "list" });
@@ -1558,7 +1571,7 @@
         custom_base_url: cuUrl.value.trim(), custom_model: cuModel.value.trim(), custom_api_key: cuKey.value,
         assistant_name: name.value, wake_word: wake.value, stt_engine: stt.value, voice_name: voice.value,
         voice_rate: Number(rate.value), speak_replies: speakReplies.checked, dry_run_actions: dry.checked,
-        open_as_app: asApp.checked,
+        open_as_app: asApp.checked, fast_replies: fast.checked, voice_lock_strictness: strictness.value,
         search_engine: searchEngine.value.trim(), app_aliases: aliases, onboarded: true,
       };
     };
@@ -1589,13 +1602,16 @@
     body.replaceChildren(
       el("div", { class: "section" }, el("h3", { text: "Brain" }),
         el("div", { class: "grid2" }, field("Main model", provider), field("When it's unreachable, use", fallback)),
-        nvBox, olBox, cuBox),
+        nvBox, olBox, cuBox,
+        el("label", { class: "field inline" }, el("span", {}, "Fast replies",
+          el("span", { class: "help", style: "display:block", text: "Ask 'thinking' models (like Nemotron 3.5) to answer straight away. Quicker, and avoids replies that run out of room." })), fast)),
       el("div", { class: "section" }, el("h3", { text: "Voice" }),
         el("div", { class: "grid2" }, field("Assistant name", name), field("Wake word", wake, "Say it before a command in hands-free mode.")),
         field("Speech recognition", stt, s.stt_engine === "whisper" || !SR ? "Offline Whisper needs: pip install -r requirements-voice.txt" : ""),
         el("div", { class: "grid2" }, field("Voice", voice), field("Speaking speed", rate)),
         el("label", { class: "field inline" }, "Read replies aloud", speakReplies),
-        el("div", { class: "row" }, testVoice)),
+        el("div", { class: "row" }, testVoice),
+        voiceLockBox),
       el("div", { class: "section" }, el("h3", { text: "Actions on this PC" }),
         el("label", { class: "field inline" }, el("span", {}, "Practice mode", el("span", { class: "help", style: "display:block", text: "Describe actions instead of doing them. Good for trying Ember out." })), dry),
         field("Web search address", searchEngine, "Use {query} where the search words go."),
@@ -1608,6 +1624,7 @@
       checks);
     body.onkeydown = (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); saveBtn.click(); } };
     renderChecks(checks, false);
+    renderVoiceLock(voiceLockBox, strictness);
   }
 
   async function renderChecks(box, probe) {
@@ -1646,6 +1663,287 @@
     finally { overlay.hide(); }
   }
 
+  // ================================================================ dashboard
+  function setBar(id, value, max) {
+    const elx = $(id);
+    if (elx) elx.style.width = (max ? Math.round((value / max) * 100) : 0) + "%";
+  }
+
+  function setGauge(id, value, label) {
+    const g = $(id);
+    if (!g) return;
+    const ok = typeof value === "number" && !Number.isNaN(value);
+    const v = ok ? Math.max(0, Math.min(100, value)) : 0;
+    g.querySelector(".val").style.strokeDashoffset = String(251.3 * (1 - v / 100));
+    g.querySelector(".g-num").textContent = ok ? (label || Math.round(v) + "%") : "--";
+    const invert = id === "#g-bat";  // low battery is the bad case
+    const level = invert ? (v < 15 ? "bad" : v < 30 ? "warn" : "") : (v > 90 ? "bad" : v > 75 ? "warn" : "");
+    g.classList.toggle("warn", ok && level === "warn");
+    g.classList.toggle("bad", ok && level === "bad");
+  }
+
+  function renderStats(st) {
+    const t = st.today || {};
+    const typed = Math.max(0, (t.requests || 0) - (t.voice || 0));
+    $("#k-requests").textContent = t.requests || 0;
+    $("#k-voice").textContent = t.voice || 0;
+    $("#k-typed").textContent = typed;
+    setBar("#k-voice-bar", t.voice || 0, t.requests);
+    setBar("#k-typed-bar", typed, t.requests);
+    const fail = Math.max(0, (t.actions || 0) - (t.actions_ok || 0));
+    $("#k-actions").textContent = t.actions || 0;
+    $("#k-ok").textContent = t.actions_ok || 0;
+    $("#k-fail").textContent = fail;
+    setBar("#k-ok-bar", t.actions_ok || 0, t.actions);
+    setBar("#k-fail-bar", fail, t.actions);
+    $("#k-reply").textContent = st.avg_reply_seconds == null ? "--" : st.avg_reply_seconds + " s";
+    $("#k-convs").textContent = (st.totals && st.totals.conversations) || 0;
+
+    const week = st.week || [];
+    const max = Math.max(1, ...week.map((d) => Math.max(d.voice, d.typed)));
+    const todayIso = localDate(new Date());
+    $("#week-chart").replaceChildren(...week.map((d) => {
+      const day = new Date(d.date + "T12:00");
+      return el("div", { class: "day" + (d.date === todayIso ? " today" : ""), title: `${d.date}: ${d.voice} voice, ${d.typed} typed, ${d.actions} actions` },
+        el("span", { class: "n", text: d.voice + d.typed || "" }),
+        el("div", { class: "bars" },
+          el("i", { class: "b voice", style: `height:${(d.voice / max) * 100}%` }),
+          el("i", { class: "b typed", style: `height:${(d.typed / max) * 100}%` })),
+        el("span", { class: "d", text: day.toLocaleDateString([], { weekday: "short" }) }));
+    }));
+
+    const sys = st.system || {};
+    setGauge("#g-cpu", sys.cpu);
+    setGauge("#g-mem", sys.memory);
+    setGauge("#g-bat", sys.battery, sys.battery == null ? null : sys.battery + "%" + (sys.plugged ? "+" : ""));
+    if (sys.battery == null) $("#g-bat .g-num").textContent = "AC";
+    $("#k-disk").textContent = sys.disk_free_gb == null ? "--" : sys.disk_free_gb + " GB";
+    const model = state.health && state.health.model ? state.health.model.split("/").pop() : "built-in only";
+    $("#k-model").textContent = model;
+    $("#k-model").title = model;
+
+    const up = $("#upcoming");
+    up.replaceChildren(...(st.upcoming || []).map((ev) => {
+      const d = new Date(ev.starts_at);
+      const isToday = localDate(d) === todayIso;
+      return el("li", { title: ev.title },
+        el("span", { class: "when", text: isToday ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : d.toLocaleDateString([], { weekday: "short", day: "numeric" }) }),
+        el("span", { class: "what", text: ev.title }),
+        ev.location ? el("span", { class: "sub", text: ev.location }) : null);
+    }));
+    if (!up.childElementCount) up.append(el("li", { class: "empty-row", text: "Nothing coming up. Say \"add lunch tomorrow at 1\"." }));
+
+    const ra = $("#recent-actions");
+    ra.replaceChildren(...(st.recent_actions || []).map((a) => el("li", { title: a.summary },
+      el("span", { class: "ring-dot" + (a.ok ? "" : " fail") }),
+      el("span", { class: "what", text: a.summary || a.tool }),
+      el("span", { class: "sub", text: `${a.tool.replace(/_/g, " ")}, ${relTime(a.created_at)}` }))));
+    if (!ra.childElementCount) ra.append(el("li", { class: "empty-row", text: "Actions Ember takes on your PC appear here." }));
+  }
+
+  async function loadStats() {
+    try {
+      const st = await api("/api/stats");
+      store.set("cache.stats", st);
+      renderStats(st);
+    } catch (e) {
+      const cached = store.get("cache.stats", null);
+      if (cached) renderStats(cached);
+    }
+  }
+
+  function tickClock() {
+    const now = new Date();
+    $("#clock-time").textContent = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+    $("#clock-date").textContent = now.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+  }
+
+  function renderVoiceChip() {
+    const chip = $("#voice-chip");
+    const s = state.settings || {};
+    const engine = s.stt_engine === "whisper" ? "Offline voice" : "Browser voice";
+    const locked = s.voice_lock && s._voice_enrolled;
+    chip.textContent = engine + (locked ? " + voice lock" : "");
+    chip.className = "pill " + (locked ? "cyan" : "");
+    chip.title = locked ? "Ember only acts on your voice. Music and other people are ignored." : "Click to set up voice lock (ignore music and other voices).";
+  }
+
+  function showIgnored(res) {
+    if (!res || !res.ignored || !res.ignored.length) return;
+    const box = $("#interim");
+    const note = el("span", { class: "ignored", text: "Ignored (not your voice): " + res.ignored.join(" / ").slice(0, 140) });
+    box.append(note);
+    setTimeout(() => note.remove(), 5000);
+  }
+
+  // ============================================================== voice lock
+  const ENROLL_LINES = [
+    "Ember, what's on my calendar for tomorrow afternoon?",
+    "Please open Spotify and play something relaxing.",
+    "The quick brown fox jumps over the lazy dog by the river.",
+  ];
+
+  /* Record one clip with a live level meter. Stops after you pause, or at maxMs. */
+  async function recordClip(maxMs, onLevel) {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const src = ctx.createMediaStreamSource(stream);
+    const node = ctx.createScriptProcessor(4096, 1, 1);
+    src.connect(node);
+    node.connect(ctx.destination);
+    const frames = [];
+    const started = performance.now();
+    let lastLoud = started, heard = false;
+    return new Promise((resolve) => {
+      const finish = () => {
+        node.onaudioprocess = null;
+        try { node.disconnect(); src.disconnect(); ctx.close(); } catch (e) { /* ignore */ }
+        stream.getTracks().forEach((tr) => tr.stop());
+        if (onLevel) onLevel(0);
+        resolve({ wav: encodeWav(frames, ctx.sampleRate), heard });
+      };
+      node.onaudioprocess = (e) => {
+        const data = new Float32Array(e.inputBuffer.getChannelData(0));
+        frames.push(data);
+        let sum = 0;
+        for (let i = 0; i < data.length; i++) sum += data[i] * data[i];
+        const rms = Math.sqrt(sum / data.length);
+        if (onLevel) onLevel(Math.min(1, rms * 8));
+        const now = performance.now();
+        if (rms > 0.02) { lastLoud = now; heard = true; }
+        if ((heard && now - lastLoud > 1300) || now - started > maxMs) finish();
+      };
+    });
+  }
+
+  async function renderVoiceLock(box, strictness) {
+    let st;
+    try { st = await api("/api/voice/status"); } catch (e) { box.replaceChildren(el("div", { class: "bad-text", text: e.message })); return; }
+    const head = el("div", {}, el("strong", { text: "Voice lock" }),
+      el("div", { class: "help muted", style: "font-size:12px", text: "Teach Ember your voice so it ignores music, the TV and other people. Your voice is turned into numbers on this PC; no audio is kept." }));
+    if (!st.installed || !st.stt_installed) {
+      box.replaceChildren(head, el("div", { class: "warn-text", text: "Needs offline speech. Re-run the installer with offline speech: ./install.sh --voice (Linux) or Install Ember.cmd (Windows), then restart Ember." }));
+      return;
+    }
+    if (!st.model_ready) {
+      const bar = el("div", { class: "meter" }, el("div"));
+      const btn = el("button", { class: "btn small primary", type: "button", text: "Download voice model (26 MB)" });
+      const msg = el("span", { class: "muted" });
+      btn.onclick = async () => {
+        btn.disabled = true;
+        try {
+          await api("/api/voice/model", { method: "POST" });
+          const poll = async () => {
+            const s2 = await api("/api/voice/status");
+            const d = s2.download || {};
+            if (d.total) bar.firstChild.style.width = Math.round((d.downloaded / d.total) * 100) + "%";
+            msg.textContent = d.total ? `${(d.downloaded / 1e6).toFixed(1)} of ${(d.total / 1e6).toFixed(1)} MB` : "Starting...";
+            if (s2.model_ready) { toast("Voice model ready.", { type: "success" }); renderVoiceLock(box, strictness); return; }
+            if (d.state === "error") { msg.textContent = d.error; msg.className = "bad-text"; btn.disabled = false; return; }
+            setTimeout(poll, 500);
+          };
+          poll();
+        } catch (e) { toastError(e); btn.disabled = false; }
+      };
+      box.replaceChildren(head, el("div", { class: "row" }, btn, msg), bar);
+      return;
+    }
+    if (!st.enrolled) {
+      box.replaceChildren(head, el("div", { class: "row" },
+        el("button", { class: "btn small primary", type: "button", text: "Teach Ember my voice", onclick: () => runEnrollment(box, strictness) }),
+        el("span", { class: "muted", text: "Takes about 30 seconds. Turn music off first." })));
+      return;
+    }
+    const lock = el("input", { type: "checkbox", checked: st.voice_lock });
+    lock.addEventListener("change", () => saveSettings({ voice_lock: lock.checked }).then(renderVoiceChip));
+    const result = el("span", { class: "muted" });
+    const testBtn = el("button", { class: "btn small", type: "button", text: "Test it" });
+    testBtn.onclick = async () => {
+      testBtn.disabled = true;
+      result.className = "muted";
+      result.textContent = "Say anything for a few seconds...";
+      try {
+        const clip = await recordClip(5000);
+        if (!clip.heard) { result.textContent = "I didn't hear anything."; return; }
+        const form = new FormData();
+        form.append("audio", new File([clip.wav], "test.wav", { type: "audio/wav" }));
+        const r = await api("/api/voice/test", { method: "POST", body: form });
+        result.className = r.match ? "ok-text" : "warn-text";
+        result.textContent = r.match ? `That's you (match ${Math.round(r.score * 100)}%).` : `That didn't sound like you (match ${Math.round(r.score * 100)}%, needs ${Math.round(r.threshold * 100)}%).`;
+      } catch (e) { result.textContent = e.message; result.className = "bad-text"; }
+      finally { testBtn.disabled = false; }
+    };
+    box.replaceChildren(head,
+      el("label", { class: "field inline" }, el("span", {}, "Only listen to my voice",
+        el("span", { class: "help", style: "display:block", text: "Words from music, videos or other people are dropped before Ember acts." })), lock),
+      el("label", { class: "field" }, "How strict", strictness),
+      el("div", { class: "row" }, testBtn,
+        el("button", { class: "btn small", type: "button", text: "Re-train", onclick: () => runEnrollment(box, strictness) }),
+        el("button", { class: "btn small danger", type: "button", text: "Forget my voice", onclick: async () => {
+          if (!window.confirm("Delete your voice profile and turn voice lock off?")) return;
+          try { await api("/api/voice/profile", { method: "DELETE" }); await loadSettings(); renderVoiceChip(); renderVoiceLock(box, strictness); toast("Voice profile deleted.", { type: "success" }); }
+          catch (e) { toastError(e); }
+        } })),
+      result);
+  }
+
+  async function runEnrollment(box, strictness) {
+    const wasHandsFree = handsFree.active;
+    if (wasHandsFree) pauseHandsFree();
+    stopSpeaking();
+    const clips = [];
+    const steps = el("div", { class: "enroll-steps" }, ...ENROLL_LINES.map(() => el("span")));
+    const line = el("div", { class: "enroll-line" });
+    const meter = el("div", { class: "meter" }, el("div"));
+    const status = el("div", { class: "muted" });
+    const go = el("button", { class: "btn small primary", type: "button" });
+    const cancel = el("button", { class: "btn small", type: "button", text: "Cancel" });
+    let cancelled = false;
+    cancel.onclick = () => { cancelled = true; if (wasHandsFree) resumeHandsFree(); renderVoiceLock(box, strictness); };
+    box.replaceChildren(el("strong", { text: "Teach Ember your voice" }), steps, line, meter, status, el("div", { class: "row" }, go, cancel));
+    const show = (i) => {
+      $$("span", steps).forEach((sp, j) => { sp.className = j < i ? "done" : j === i ? "now" : ""; });
+      line.textContent = `"${ENROLL_LINES[i]}"`;
+      status.textContent = `Sentence ${i + 1} of ${ENROLL_LINES.length}. Press Record, read it out in your normal voice, then pause.`;
+      go.textContent = "Record";
+      go.disabled = false;
+    };
+    let i = 0;
+    show(0);
+    go.onclick = async () => {
+      go.disabled = true;
+      go.textContent = "Listening...";
+      status.textContent = "Read the sentence now.";
+      try {
+        const clip = await recordClip(9000, (v) => { meter.firstChild.style.width = Math.round(v * 100) + "%"; });
+        if (cancelled) return;
+        if (!clip.heard) { status.textContent = "I didn't hear you. Check the mic and press Record again."; go.disabled = false; go.textContent = "Record again"; return; }
+        clips.push(clip.wav);
+        i += 1;
+        if (i < ENROLL_LINES.length) { show(i); return; }
+        $$("span", steps).forEach((sp) => { sp.className = "done"; });
+        line.textContent = "Learning your voice...";
+        status.textContent = "";
+        const form = new FormData();
+        clips.forEach((w, k) => form.append("clips", new File([w], `clip${k}.wav`, { type: "audio/wav" })));
+        await api("/api/voice/enroll", { method: "POST", body: form });
+        await loadSettings();
+        renderVoiceChip();
+        toast("Voice lock is on. Ember will now ignore music and other voices.", { type: "success", timeout: 6000 });
+        if (wasHandsFree) resumeHandsFree();
+        renderVoiceLock(box, strictness);
+      } catch (e) {
+        status.textContent = e.message;
+        status.className = "bad-text";
+        clips.length = 0;
+        i = 0;
+        go.disabled = false;
+        go.textContent = "Start again";
+        go.onclick = () => runEnrollment(box, strictness);
+      }
+    };
+  }
+
   // =================================================================== wiring
   function wire() {
     const input = $("#input");
@@ -1662,6 +1960,7 @@
     });
     $("#conv-title").addEventListener("click", startTitleEdit);
     $("#model-pill").addEventListener("click", () => openPanel("settings"));
+    $("#voice-chip").addEventListener("click", () => openPanel("settings"));
 
     $("#history-search").addEventListener("input", debounce((e) => { state.query = e.target.value.trim(); loadConversations(); }, 250));
     $("#filter-from").addEventListener("change", (e) => { state.from = e.target.value; loadConversations(); });
@@ -1751,6 +2050,11 @@
     const panel = store.get("panel", null);
     if (panel) openPanel(panel);
     setInterval(() => { if (!state.busy) refreshHealth(); }, 15000);
+    tickClock();
+    setInterval(tickClock, 1000);
+    renderVoiceChip();
+    loadStats();
+    setInterval(() => { if (!state.busy && !document.hidden) loadStats(); }, 8000);
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => { /* optional */ });
   }
 

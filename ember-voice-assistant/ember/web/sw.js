@@ -1,7 +1,7 @@
 /* Keeps the Ember app shell available if the page is reloaded while the
    server is restarting. Network first, so updates always win. API calls are
    never cached here (conversation data lives in the local database). */
-const CACHE = "ember-shell-v1";
+const CACHE = "ember-shell-v2";
 const SHELL = ["/", "/static/app.css", "/static/app.js", "/static/orb.js", "/static/icon.svg", "/static/manifest.webmanifest"];
 
 self.addEventListener("install", (e) => {

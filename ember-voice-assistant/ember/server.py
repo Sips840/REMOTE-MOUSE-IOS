@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import logging
+import wave
 import re
 import shutil
 import sys
@@ -14,8 +16,9 @@ from urllib.parse import quote, urlparse
 from fastapi import Body, FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 
-from . import config, doctor, exports, sheets, stt
+from . import config, doctor, exports, sheets, stt, voice_id
 from .assistant import Assistant
 from .db import Database, NotFound
 from .llm import ChatClient, LLMError, provider_from_settings, providers_in_order
@@ -23,6 +26,32 @@ from .tools import APP_TARGETS, Toolbox
 
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
 MB = 1024 * 1024
+
+
+wave_errors = (wave.Error, EOFError)
+
+
+def _system_snapshot() -> dict:
+    """Quick, non-blocking PC status for the dashboard gauges."""
+    try:
+        import psutil
+    except ImportError:
+        return {}
+    out = {"cpu": psutil.cpu_percent(interval=None), "memory": psutil.virtual_memory().percent}
+    try:
+        disk = psutil.disk_usage(str(Path.home().anchor or "/"))
+        out["disk_free_gb"] = round(disk.free / 1e9, 1)
+        out["disk"] = disk.percent
+    except OSError:
+        pass
+    try:
+        bat = psutil.sensors_battery()
+    except Exception:
+        bat = None
+    if bat is not None:
+        out["battery"] = round(bat.percent)
+        out["plugged"] = bool(bat.power_plugged)
+    return out
 
 
 def _host_of(header: str) -> str:
@@ -57,6 +86,8 @@ def validate_settings(changes: dict, current: dict) -> dict:
     for key, value in changes.items():
         if key not in config.DEFAULT_SETTINGS:
             raise HTTPException(400, f"Unknown setting: {key}")
+        if key in ("voice_profile", "voice_lock_threshold"):
+            continue  # only set by voice enrollment
         if key in config.SECRET_KEYS:
             if isinstance(value, str) and value.startswith("********"):
                 continue  # masked value sent back unchanged
@@ -74,6 +105,9 @@ def validate_settings(changes: dict, current: dict) -> dict:
             value = str(value).strip().lower()[:30]
         elif key == "assistant_name":
             value = str(value).strip()[:30] or "Ember"
+        elif key == "voice_lock_strictness":
+            if value not in voice_id.STRICTNESS:
+                raise HTTPException(400, "Strictness must be relaxed, balanced or strict.")
         elif key == "stt_engine":
             if value not in ("browser", "whisper"):
                 raise HTTPException(400, "Speech engine must be 'browser' or 'whisper'.")
@@ -89,7 +123,8 @@ def validate_settings(changes: dict, current: dict) -> dict:
                                                       for k, v in value.items()):
                 raise HTTPException(400, "App shortcuts must be name to path pairs.")
             value = {k.strip().lower(): v.strip() for k, v in value.items() if k.strip() and v.strip()}
-        elif key in ("speak_replies", "dry_run_actions", "onboarded", "open_as_app"):
+        elif key in ("speak_replies", "dry_run_actions", "onboarded", "open_as_app", "fast_replies",
+                     "voice_lock"):
             value = bool(value)
         out[key] = value
     return out
@@ -150,6 +185,7 @@ def create_app(db: Database | None = None, assistant: Assistant | None = None,
         s["_providers"] = config.PROVIDERS
         s["_known_apps"] = sorted(APP_TARGETS)
         s["_data_dir"] = str(config.data_dir())
+        s["_voice_enrolled"] = bool(s.pop("voice_profile", None))
         return s
 
     @app.put("/api/settings")
@@ -202,28 +238,126 @@ def create_app(db: Database | None = None, assistant: Assistant | None = None,
         return StreamingResponse(stream(), media_type="application/x-ndjson",
                                  headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
+    async def _save_audio(upload: UploadFile) -> Path:
+        data = await _read_upload(upload, 25)
+        suffix = Path(upload.filename or "clip.wav").suffix or ".wav"
+        with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
+            tmp.write(data)
+            return Path(tmp.name)
+
+    def _transcribe_sync(path: Path) -> dict:
+        s = db.get_settings()
+        ww = (s.get("wake_word") or s.get("assistant_name") or "Ember").strip().title()
+        # A sample sentence in the expected style helps Whisper hear the wake word and app names.
+        audio, segments = stt.transcribe_detailed(path, s.get("whisper_model", "base.en"),
+                                                  hint=f"{ww}, open Spotify. {ww}, what's on my calendar today?")
+        text = " ".join(t for _a, _b, t in segments if t).strip()
+        result = {"text": text, "ignored": [], "voice_lock": False}
+        if s.get("voice_lock") and s.get("voice_profile") and audio is not None and segments:
+            try:
+                f = voice_id.filter_segments(audio, segments, s["voice_profile"],
+                                             float(s.get("voice_lock_threshold", 0.45)),
+                                             s.get("voice_lock_strictness", "balanced"))
+                result.update(text=f["text"], ignored=f["ignored"], voice_lock=True, scores=f["scores"])
+            except voice_id.VoiceIdUnavailable as exc:
+                result["warning"] = str(exc)  # fall back to everything that was heard
+        return result
+
     @app.post("/api/transcribe")
     async def transcribe(audio: UploadFile = File(...)):
         if not stt.available():
             raise HTTPException(501, "Offline speech isn't installed. Run: pip install -r requirements-voice.txt")
-        data = await _read_upload(audio, 25)
-        suffix = Path(audio.filename or "clip.wav").suffix or ".wav"
-        with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
-            tmp.write(data)
-            tmp_path = Path(tmp.name)
+        tmp_path = await _save_audio(audio)
         try:
-            s = db.get_settings()
-            ww = (s.get("wake_word") or s.get("assistant_name") or "Ember").strip().title()
-            # A sample sentence in the expected style helps Whisper hear the wake word and app names.
-            text = stt.transcribe(tmp_path, s.get("whisper_model", "base.en"),
-                                  hint=f"{ww}, open Spotify. {ww}, what's on my calendar today?")
+            return await run_in_threadpool(_transcribe_sync, tmp_path)
         except stt.STTUnavailable as exc:
             raise HTTPException(501, str(exc)) from None
         except Exception as exc:
+            logging.getLogger("ember").exception("transcription failed")
             raise HTTPException(500, f"Couldn't transcribe that clip: {exc}") from None
         finally:
             tmp_path.unlink(missing_ok=True)
-        return {"text": text}
+
+    # ------------------------------------------------------------ voice lock
+    def _voice_status() -> dict:
+        s = db.get_settings()
+        return {"installed": voice_id.available(), "model_ready": voice_id.model_ready(),
+                "enrolled": bool(s.get("voice_profile")), "voice_lock": bool(s.get("voice_lock")),
+                "strictness": s.get("voice_lock_strictness", "balanced"),
+                "threshold": s.get("voice_lock_threshold"), "download": dict(voice_id.download_state),
+                "stt_installed": stt.available()}
+
+    @app.get("/api/voice/status")
+    def voice_status():
+        return _voice_status()
+
+    @app.post("/api/voice/model")
+    def voice_model():
+        if not voice_id.available():
+            raise HTTPException(501, "Voice lock isn't installed. Re-run the installer with offline speech "
+                                     "(./install.sh --voice), or: pip install sherpa-onnx")
+        if not voice_id.model_ready() and voice_id.download_state["state"] != "downloading":
+            import threading
+
+            def fetch():
+                try:
+                    voice_id.download_model()
+                except voice_id.VoiceIdUnavailable:
+                    pass
+            threading.Thread(target=fetch, daemon=True).start()
+        return _voice_status()
+
+    @app.post("/api/voice/enroll")
+    async def voice_enroll(clips: list[UploadFile] = File(...)):
+        if not (voice_id.available() and voice_id.model_ready()):
+            raise HTTPException(409, "Download the voice model first.")
+        if not 2 <= len(clips) <= 6:
+            raise HTTPException(400, "Send between 2 and 6 recordings.")
+        paths = [await _save_audio(c) for c in clips]
+        try:
+            arrays = [stt.load_wav(p) for p in paths]
+            result = await run_in_threadpool(voice_id.enroll, arrays)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from None
+        except wave_errors as exc:
+            raise HTTPException(400, f"Couldn't read a recording: {exc}") from None
+        finally:
+            for p in paths:
+                p.unlink(missing_ok=True)
+        db.update_settings({"voice_profile": result["profile"], "voice_lock_threshold": result["threshold"],
+                            "voice_lock": True})
+        db.log_action("voice_enroll", {"clips": len(clips)}, True,
+                      f"Learned your voice (consistency {result['consistency']:.2f})")
+        return {**_voice_status(), "consistency": result["consistency"]}
+
+    @app.post("/api/voice/test")
+    async def voice_test(audio: UploadFile = File(...)):
+        s = db.get_settings()
+        if not s.get("voice_profile"):
+            raise HTTPException(409, "Teach Ember your voice first.")
+        path = await _save_audio(audio)
+        try:
+            clip = stt.load_wav(path)
+            if voice_id.voiced_seconds(clip) < 0.6:
+                raise HTTPException(400, "I couldn't hear any speech in that recording.")
+            score = await run_in_threadpool(lambda: voice_id.similarity(voice_id.embed(clip), s["voice_profile"]))
+        except voice_id.VoiceIdUnavailable as exc:
+            raise HTTPException(501, str(exc)) from None
+        finally:
+            path.unlink(missing_ok=True)
+        bar = float(s.get("voice_lock_threshold", 0.45)) + voice_id.STRICTNESS.get(
+            s.get("voice_lock_strictness", "balanced"), 0.0)
+        return {"score": round(score, 3), "threshold": round(bar, 3), "match": score >= bar}
+
+    @app.delete("/api/voice/profile")
+    def voice_forget():
+        db.update_settings({"voice_profile": [], "voice_lock": False})
+        return _voice_status()
+
+    # ----------------------------------------------------------------- stats
+    @app.get("/api/stats")
+    def stats():
+        return db.stats() | {"system": _system_snapshot()}
 
     # -------------------------------------------------------- conversations
     @app.get("/api/conversations")

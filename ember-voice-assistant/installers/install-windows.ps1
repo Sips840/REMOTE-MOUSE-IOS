@@ -68,7 +68,7 @@ Ok "Python $ver"
 if (-not $Voice -and -not $NoVoice) {
   Write-Host ''
   Write-Host '    Offline speech (Whisper) lets Ember hear you without the internet.'
-  Write-Host '    Edge and Chrome already have speech built in, so this is optional (about 250 MB).'
+  Write-Host '    It also enables voice lock (Ember ignores music and other voices). About 280 MB.'
   $Voice = Ask 'Install offline speech?' $false
 }
 if (-not $Autostart -and -not $NoAutostart) {

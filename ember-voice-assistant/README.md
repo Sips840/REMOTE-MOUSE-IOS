@@ -5,7 +5,8 @@
 | | |
 |---|---|
 | **Brain** | NVIDIA's free API (Nemotron models) or Ollama fully offline, with automatic fallback between them. Any OpenAI-compatible server also works (LM Studio, llama.cpp, vLLM). |
-| **Voice** | Push-to-talk (Ctrl+Space) or hands-free wake word. Browser speech (Chrome/Edge) or offline Whisper. Replies are spoken aloud. |
+| **Voice** | Push-to-talk (Ctrl+Space) or hands-free wake word. Browser speech (Chrome/Edge) or offline Whisper. Voice lock ignores music and other people. Replies are spoken aloud. |
+| **Dashboard** | A HUD console: live globe, today's requests and actions, 7-day activity, CPU/memory/battery gauges, what's up next and recent actions. |
 | **Actions** | Open apps, sites and web searches; calendar (add, list, delete, import/export .ics); notes; PC status (CPU, memory, disk, battery); the spreadsheet doctor. |
 | **Works without a model** | Common commands are matched instantly by a built-in router, so they need no key and no internet. |
 | **Your data** | Searchable history (full-text, date filters, pin, archive, trash with undo), editable messages, exports to PDF, Word, CSV, Markdown and JSON, one-click backup and restore. |
@@ -79,6 +80,15 @@ Teach Ember your own words in **Settings, App shortcuts**: for example, `budget`
 - **Browser speech** (default on Windows): works in Edge and Google Chrome with nothing to install. The browser sends audio to its own speech service, so it needs the internet. It usually doesn't work in Chromium or Firefox on Linux.
 - Hands-free mode pauses itself while Ember speaks so it doesn't hear itself.
 
+### Voice lock: ignore music and other people
+
+Whisper writes down everything the microphone hears, including song lyrics, the TV and people nearby. **Voice lock** fixes that: open **Settings, Voice, Teach Ember my voice** and read three short sentences (turn the music off first). Ember stores a voice fingerprint (numbers, not audio) and from then on compares every phrase it hears against it. Phrases that don't sound like you are dropped before Ember acts, and are shown briefly under the globe as "Ignored (not your voice)".
+
+- Works with offline speech (it needs the 26 MB voice model, downloaded from Settings with one click).
+- **How strict**: Relaxed misses fewer of your words in noisy rooms; Strict ignores more background. Use **Test it** to check.
+- **Forget my voice** deletes the fingerprint. It is never put in backups.
+- Limits: if you talk over the music at the same moment as the singer, some lyrics can slip into that phrase. Talking a little closer to the mic helps most.
+
 ## Privacy and safety
 
 - The server binds to `127.0.0.1` only, rejects requests whose `Host` isn't local (DNS-rebinding defence) and blocks cross-site writes.
@@ -106,6 +116,8 @@ Run the system check: in the app, click the status pill at the top (it opens Set
 |---|---|
 | "Can't reach the Ember server" banner | The launcher window was closed. Start Ember again; your history is safe. |
 | "The API key was rejected" | Paste a fresh key from build.nvidia.com in Settings. |
+| "The model ran out of room" / "thought about it but didn't answer" | Turn on **Fast replies** in Settings (on by default). |
+| Music or other voices end up in what Ember hears | Set up **Voice lock** in Settings, Voice. |
 | "Model ... wasn't found" | Press **Load models** in Settings and pick one from the list. |
 | "Can't reach Ollama" | Start Ollama, then run `ollama pull <model>`. |
 | Mic does nothing | Allow microphone access in the browser address bar. On Linux, use Offline Whisper (`./install.sh --voice`). |
@@ -138,8 +150,9 @@ ember/
   db.py         SQLite storage, full-text search, soft delete, backup and restore
   exports.py    PDF, Word, CSV, Markdown, JSON and ICS
   stt.py        optional offline speech (faster-whisper)
+  voice_id.py   voice lock: speaker fingerprint, enrollment, filtering (sherpa-onnx)
   doctor.py     health checks
-  web/          the app: index.html, app.js, orb.js, app.css, sw.js
+  web/          the app: index.html, app.js, orb.js (the globe), app.css (HUD theme), sw.js
 tests/          pytest suite
 install.sh, uninstall.sh            Linux (and macOS) installer
 Install Ember.cmd, installers/       Windows installer and uninstaller

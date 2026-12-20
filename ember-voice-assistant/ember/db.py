@@ -552,6 +552,76 @@ class Database:
             r["args"] = json.loads(r["args"])
         return rows
 
+    # ----------------------------------------------------------------- stats
+    def stats(self) -> dict:
+        """Numbers for the dashboard: today, the last 7 days, what's next, recent actions."""
+        now_local = datetime.now().astimezone()
+        midnight = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
+
+        def utc(dt: datetime) -> str:
+            return dt.astimezone(timezone.utc).isoformat(timespec="seconds")
+
+        with self.conn() as con:
+            def count(sql: str, *params) -> int:
+                return int(con.execute(sql, params).fetchone()[0])
+
+            start = utc(midnight)
+            today = {
+                "requests": count("SELECT COUNT(*) FROM messages WHERE role='user' AND created_at >= ?", start),
+                "voice": count("SELECT COUNT(*) FROM messages WHERE role='user' AND source='voice' AND created_at >= ?",
+                               start),
+                "errors": count("SELECT COUNT(*) FROM messages WHERE role='assistant' AND source='error' "
+                                "AND created_at >= ?", start),
+                "actions": count("SELECT COUNT(*) FROM action_log WHERE created_at >= ?", start),
+                "actions_ok": count("SELECT COUNT(*) FROM action_log WHERE ok=1 AND created_at >= ?", start),
+                "conversations": count("SELECT COUNT(DISTINCT conversation_id) FROM messages WHERE created_at >= ?",
+                                       start),
+            }
+            week = []
+            for back in range(6, -1, -1):
+                day = midnight - timedelta(days=back)
+                a, b = utc(day), utc(day + timedelta(days=1))
+                week.append({
+                    "date": day.date().isoformat(),
+                    "typed": count("SELECT COUNT(*) FROM messages WHERE role='user' AND source!='voice' "
+                                   "AND created_at >= ? AND created_at < ?", a, b),
+                    "voice": count("SELECT COUNT(*) FROM messages WHERE role='user' AND source='voice' "
+                                   "AND created_at >= ? AND created_at < ?", a, b),
+                    "actions": count("SELECT COUNT(*) FROM action_log WHERE created_at >= ? AND created_at < ?", a, b),
+                })
+            rows = con.execute(
+                "SELECT conversation_id, role, created_at FROM messages WHERE role IN ('user','assistant') "
+                "ORDER BY id DESC LIMIT 200").fetchall()
+            totals = {
+                "conversations": count("SELECT COUNT(*) FROM conversations WHERE deleted_at IS NULL"),
+                "notes": count("SELECT COUNT(*) FROM notes WHERE deleted_at IS NULL"),
+                "messages": count("SELECT COUNT(*) FROM messages"),
+            }
+        # average seconds from your message to Ember's reply (last 20 turns)
+        waits, later = [], {}
+        for r in rows:  # newest first
+            if r["role"] == "assistant":
+                later[r["conversation_id"]] = r["created_at"]
+            elif r["conversation_id"] in later:
+                try:
+                    dt = (datetime.fromisoformat(later.pop(r["conversation_id"]))
+                          - datetime.fromisoformat(r["created_at"])).total_seconds()
+                    if 0 <= dt < 600:
+                        waits.append(dt)
+                except ValueError:
+                    pass
+            if len(waits) >= 20:
+                break
+        upcoming = self.list_events(start=now_local.strftime("%Y-%m-%dT%H:%M"))
+        return {
+            "today": today,
+            "week": week,
+            "totals": totals | {"upcoming": len(upcoming)},
+            "avg_reply_seconds": round(sum(waits) / len(waits), 1) if waits else None,
+            "upcoming": upcoming[:5],
+            "recent_actions": self.list_actions(6),
+        }
+
     # --------------------------------------------------------- backup/restore
     def export_all(self) -> dict:
         out: dict[str, Any] = {"app": config.APP_NAME, "version": config.VERSION,
@@ -560,8 +630,8 @@ class Database:
             for table in ("conversations", "messages", "events", "notes", "action_log"):
                 out[table] = [dict(r) for r in con.execute(f"SELECT * FROM {table}")]
         settings = self.get_settings()
-        for key in config.SECRET_KEYS:
-            settings.pop(key, None)  # never put API keys in a backup file
+        for key in config.PRIVATE_KEYS:
+            settings.pop(key, None)  # never put API keys or your voice fingerprint in a backup file
         out["settings"] = settings
         return out
 
@@ -605,7 +675,7 @@ class Database:
                 counts[table] = n
         if isinstance(data.get("settings"), dict):
             safe = {k: v for k, v in data["settings"].items()
-                    if k in config.DEFAULT_SETTINGS and k not in config.SECRET_KEYS}
+                    if k in config.DEFAULT_SETTINGS and k not in config.PRIVATE_KEYS}
             self.update_settings(safe)
         return counts
 

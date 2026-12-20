@@ -69,6 +69,7 @@ DEFAULT_SETTINGS: dict = {
     "custom_model": PROVIDERS["custom"]["default_model"],
     "custom_api_key": "",
     "temperature": 0.4,
+    "fast_replies": True,  # ask thinking models to answer directly (quicker, fewer errors)
     "speak_replies": True,
     "voice_name": "",
     "voice_rate": 1.0,
@@ -76,6 +77,10 @@ DEFAULT_SETTINGS: dict = {
     # Linux defaults to Whisper when it is installed: Chromium on Linux has no browser speech.
     "stt_engine": "whisper" if sys.platform.startswith("linux") and _has_whisper() else "browser",
     "whisper_model": "base.en",
+    "voice_lock": False,  # only act on phrases that sound like the enrolled voice
+    "voice_lock_strictness": "balanced",  # relaxed | balanced | strict
+    "voice_lock_threshold": 0.45,  # calibrated when you enroll
+    "voice_profile": [],  # voice fingerprint from enrollment (numbers, not audio)
     "search_engine": "https://duckduckgo.com/?q={query}",
     "app_aliases": {},  # {"budget": "C:\\Users\\me\\Documents\\budget.xlsx"}
     "dry_run_actions": False,  # describe PC actions instead of doing them
@@ -90,6 +95,7 @@ RETIRED_MODELS = {
 }
 
 SECRET_KEYS = {"nvidia_api_key", "custom_api_key"}
+PRIVATE_KEYS = SECRET_KEYS | {"voice_profile"}  # never sent to the page or put in backups
 
 
 def data_dir() -> Path:

@@ -77,7 +77,8 @@ if [ "$VOICE" = ask ]; then
   echo
   echo "    Offline speech (Whisper) lets Ember hear you without the internet and works in any"
   echo "    browser. Chrome's own speech engine often doesn't work on Linux, so this is recommended."
-  echo "    It downloads about 250 MB now, and a 150 MB speech model the first time you talk."
+  echo "    It also enables voice lock (Ember ignores music and other people's voices)."
+  echo "    It downloads about 280 MB now, and a 150 MB speech model the first time you talk."
   ask "Install offline speech?" y; VOICE=$([ "$REPLY_YES" = 1 ] && echo yes || echo no)
 fi
 if [ "$AUTOSTART" = ask ]; then

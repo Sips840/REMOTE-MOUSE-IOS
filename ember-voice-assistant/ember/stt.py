@@ -66,13 +66,19 @@ def load_wav(path: Path):
     return audio
 
 
-def transcribe(path: Path, model_name: str = "base.en", hint: str = "") -> str:
-    """hint (e.g. the wake word) nudges Whisper toward spelling it correctly."""
+def transcribe_detailed(path: Path, model_name: str = "base.en", hint: str = ""):
+    """Returns (audio, segments). audio is 16 kHz float32 (None if the file isn't WAV);
+    segments are (start_seconds, end_seconds, text). hint nudges Whisper's spelling."""
     model = _get_model(model_name)
     try:
         audio = load_wav(path)  # the web app always sends WAV
+        source = audio
     except Exception:
-        audio = str(path)  # anything else: let faster-whisper decode it
-    segments, _info = model.transcribe(audio, vad_filter=True, beam_size=1,
-                                       initial_prompt=hint or None)
-    return " ".join(s.text.strip() for s in segments).strip()
+        audio, source = None, str(path)  # anything else: let faster-whisper decode it
+    segments, _info = model.transcribe(source, vad_filter=True, beam_size=1, initial_prompt=hint or None)
+    return audio, [(float(s.start), float(s.end), s.text.strip()) for s in segments]
+
+
+def transcribe(path: Path, model_name: str = "base.en", hint: str = "") -> str:
+    _audio, segments = transcribe_detailed(path, model_name, hint)
+    return " ".join(t for _s, _e, t in segments if t).strip()
