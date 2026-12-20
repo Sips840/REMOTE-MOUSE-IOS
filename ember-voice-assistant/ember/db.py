@@ -178,6 +178,8 @@ class Database:
                     settings[row["key"]] = json.loads(row["value"])
                 except json.JSONDecodeError:
                     continue
+        for key in ("nvidia_model", "custom_model", "ollama_model"):
+            settings[key] = config.RETIRED_MODELS.get(settings.get(key), settings.get(key))
         return settings
 
     def update_settings(self, changes: dict) -> dict:

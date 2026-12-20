@@ -24,7 +24,7 @@ PROVIDERS = {
     "nvidia": {
         "label": "NVIDIA (free API key, Nemotron)",
         "base_url": "https://integrate.api.nvidia.com/v1",
-        "default_model": "nvidia/llama-3.3-nemotron-super-49b-v1",
+        "default_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
         "needs_key": True,
         "key_url": "https://build.nvidia.com",
     },
@@ -82,6 +82,11 @@ DEFAULT_SETTINGS: dict = {
     "open_as_app": True,  # open Ember in its own window (Chrome/Edge app mode) when possible
     "history_turns": 12,
     "onboarded": False,
+}
+
+# Models NVIDIA has retired, and what Ember switches saved settings to instead.
+RETIRED_MODELS = {
+    "nvidia/llama-3.3-nemotron-super-49b-v1": "nvidia/nemotron-3.5-lightning-30b-a3b",
 }
 
 SECRET_KEYS = {"nvidia_api_key", "custom_api_key"}
