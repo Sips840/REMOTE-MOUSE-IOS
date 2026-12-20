@@ -3,8 +3,8 @@
   "short_name": "Ember",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0b0b10",
-  "theme_color": "#0b0b10",
+  "background_color": "#040a18",
+  "theme_color": "#040a18",
   "icons": [
     { "src": "/static/icon.svg", "sizes": "any", "type": "image/svg+xml" },
     { "src": "/static/icon-256.png", "sizes": "256x256", "type": "image/png" },

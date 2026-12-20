@@ -121,9 +121,11 @@ ok "command: $BIN/ember"
 # --------------------------------------------------------------- app menu
 if [ "$(uname -s)" = Linux ]; then
   step "Adding Ember to your app menu"
-  mkdir -p "$APPS" "$ICONS/512x512/apps" "$ICONS/256x256/apps" "$ICONS/scalable/apps"
-  cp "$SRC/ember/web/icon-512.png" "$ICONS/512x512/apps/ember-assistant.png"
-  cp "$SRC/ember/web/icon-256.png" "$ICONS/256x256/apps/ember-assistant.png"
+  for size in 512 256 48 32; do
+    mkdir -p "$ICONS/${size}x${size}/apps"
+    cp "$SRC/ember/web/icon-$size.png" "$ICONS/${size}x${size}/apps/ember-assistant.png"
+  done
+  mkdir -p "$APPS" "$ICONS/scalable/apps"
   cp "$SRC/ember/web/icon.svg" "$ICONS/scalable/apps/ember-assistant.svg"
   cat > "$APPS/ember-assistant.desktop" <<EOF
 [Desktop Entry]

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="38%" r="75%"><stop offset="0" stop-color="#103470"/><stop offset="1" stop-color="#040a18"/></radialGradient>
+    <radialGradient id="planet" cx="38%" cy="32%" r="78%"><stop offset="0" stop-color="#2f78e6"/><stop offset="1" stop-color="#06163d"/></radialGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#bg)"/>
+  <circle cx="32" cy="33" r="21" fill="url(#planet)"/>
+  <circle cx="32" cy="33" r="21" fill="none" stroke="#3ee6ff" stroke-width="2.6"/>
+  <g stroke="#e9feff" stroke-width="3.4" stroke-linecap="round">
+    <path d="M21 31v4M27 25v16M33 22v22M39 28v10M45 32v2"/>
+  </g>
+  <circle cx="44" cy="19" r="5.5" fill="#3ee6ff" opacity="0.35"/>
+  <circle cx="44" cy="19" r="2.8" fill="#ffffff"/>
+</svg>

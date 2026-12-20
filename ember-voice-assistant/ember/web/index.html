@@ -6,7 +6,8 @@
   <title>Ember</title>
   <meta name="theme-color" content="#040a18">
   <link rel="manifest" href="/static/manifest.webmanifest">
-  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="/static/icon-small.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/static/icon-256.png">
   <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
@@ -20,7 +21,7 @@
   <header class="hud-top">
     <button class="icon-btn mobile-only" data-action="toggle-sidebar" aria-label="Show history"><svg class="i"><use href="#i-menu"/></svg></button>
     <div class="brand">
-      <div class="brand-mark" aria-hidden="true"><span></span></div>
+      <img class="brand-mark" src="/static/icon-small.svg" alt="" aria-hidden="true">
       <div>
         <div class="brand-name" id="brand-name">EMBER</div>
         <div class="brand-sub">Voice intelligence console</div>
