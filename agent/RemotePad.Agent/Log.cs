@@ -1,6 +1,6 @@
 namespace RemotePad;
 
-// Everything goes to one log file per day (Windows tray menu, Open log). On Linux, started from a terminal, the
+// Everything goes to one log file per day (tray menu, Open log). On Linux, started from a terminal, the
 // lines worth reading are printed there too.
 static class Log
 {

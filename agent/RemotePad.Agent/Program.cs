@@ -12,6 +12,8 @@ static partial class Program
     static Task? discovery, serving;
     static readonly CancellationTokenSource stop = new();
 
+    public static bool FileTransfer => files;
+
     // Opens the control and data ports. Null when it worked, otherwise what to tell the user.
     static string? Listen()
     {
@@ -52,6 +54,9 @@ static partial class Program
                 Log.Warn(ex.Message);
             }
         });
+        // The local control panel; Panel.Open() shows it.
+        Panel.Start(s);
+        _ = Task.Run(() => Panel.Run(stop.Token));
         serving = Task.Run(() => s.Run(stop.Token));
         _ = Task.Run(() => data!.Run(stop.Token));
         _ = Task.Run(() => SendTo.Serve(s, stop.Token));
@@ -71,6 +76,7 @@ static partial class Program
         server?.Stop();
         data?.Stop();
         Alerts.Stop();
+        Panel.Stop();
         discovery?.Wait(TimeSpan.FromSeconds(2));
         Discovery.Stop();
         serving?.Wait(TimeSpan.FromSeconds(2));

@@ -19,7 +19,10 @@ static class Setup
     static string Link => Path.Combine(Xdg.Home, ".local", "bin", "remotepad");
     static string Autostart => Path.Combine(Xdg.ConfigHome, "autostart", "remotepad.desktop");
     static string MenuEntry => Path.Combine(Xdg.DataHome, "applications", "remotepad.desktop");
-    public static string IconFile => Path.Combine(Xdg.DataHome, "icons", "hicolor", "256x256", "apps", "remotepad.png");
+    public static string IconDir => Path.Combine(Xdg.DataHome, "icons");
+    public static string IconFile => IconPath(256);
+    // The tray sizes plus the big one for the app menu and notifications, all from app.ico.
+    static readonly int[] iconSizes = { 22, 24, 32, 48, 256 };
     static string VersionFile => Path.Combine(Dir, "version");
     static string LockPath => Path.Combine(Xdg.RuntimeDir ?? Config.Dir, "remotepad.lock");
     static string Output => Path.Combine(Log.Dir, "output.log");
@@ -153,6 +156,9 @@ static class Setup
         }
         Say();
         Say("RemotePad is running in the background and will start by itself when you log in.");
+        var tray = Tray.HasWatcher();
+        if (tray == true) Say($"Its icon is in {Tray.Where}; click it for the menu.");
+        if (tray == false) Say("This desktop shows no tray icons (GNOME without the AppIndicator extension), so it works through notifications.");
         Say("Open RemotePad on your phone and pick this laptop. The pairing PIN pops up as a notification");
         Say($"(and is in the log, {Log.Dir}).");
         Say("remotepad --status shows the address and paired phones; remotepad --uninstall removes it.");
@@ -209,22 +215,16 @@ static class Setup
         File.Move(tmp, dst, overwrite: true);
     }
 
-    // The 256 px PNG out of app.ico, for the menu entry and notifications.
+    public static string IconPath(int size) => Path.Combine(IconDir, "hicolor", $"{size}x{size}", "apps", "remotepad.png");
+
+    // The PNGs out of app.ico into the user's hicolor theme, for the menu entry, notifications and the tray icon.
     static void WriteIcon()
     {
-        using var s = typeof(Setup).Assembly.GetManifestResourceStream("app.ico")!;
-        var ico = new byte[s.Length];
-        s.ReadExactly(ico);
-        // ICONDIR (6 bytes), then 16 byte entries: width (0 = 256), ..., size at 8, offset at 12.
-        for (int i = 0; i < BitConverter.ToUInt16(ico, 4); i++)
+        foreach (var size in iconSizes)
         {
-            var e = 6 + i * 16;
-            if (ico[e] != 0) continue;
-            var size = BitConverter.ToInt32(ico, e + 8);
-            var at = BitConverter.ToInt32(ico, e + 12);
-            Directory.CreateDirectory(Path.GetDirectoryName(IconFile)!);
-            File.WriteAllBytes(IconFile, ico[at..(at + size)]);
-            return;
+            if (AppIcon.Png(size) is not byte[] png) continue;
+            Directory.CreateDirectory(Path.GetDirectoryName(IconPath(size))!);
+            File.WriteAllBytes(IconPath(size), png);
         }
     }
 
@@ -248,7 +248,7 @@ static class Setup
         Name=RemotePad
         GenericName=Phone remote
         Comment=Use your phone as a trackpad, keyboard and remote for this laptop
-        Exec={Quote(exe)} --background
+        Exec={Quote(exe)} {(autostart ? "--background" : "--panel")}
         Icon={IconFile}
         Terminal=false
         StartupNotify=false
@@ -418,7 +418,7 @@ static class Setup
     {
         Say("Uninstalling RemotePad");
         if (Running() && !QuitRunning()) Say("  The running RemotePad didn't quit; it stays until you log out.");
-        foreach (var f in new[] { Autostart, MenuEntry, IconFile, Link }) Delete(f);
+        foreach (var f in new[] { Autostart, MenuEntry, Link }.Concat(iconSizes.Select(IconPath))) Delete(f);
         SendTo.Remove();
         Say("  Removed the login start, app menu entry, command and Send to entries");
 
@@ -465,6 +465,12 @@ static class Setup
         var phones = Config.Current.Devices;
         Say($"Paired phones: {phones.Count}{(phones.Count > 0 ? " (" + string.Join(", ", phones.Select(d => d.Name)) + ")" : "")}");
         Say($"Mouse and keyboard: {(InputAllowed ? "ready" : "not allowed yet, run remotepad --install")}");
+        Say("Tray icon: " + Tray.HasWatcher() switch
+        {
+            true => $"in {Tray.Where}",
+            false => "none, this desktop has no tray (on GNOME: turn on the AppIndicator extension)",
+            null => "can't tell (no desktop session here)",
+        });
         Say($"Session: {(Xdg.Wayland ? "Wayland" : Xdg.X11 ? "X11" : "none")} {string.Join(':', Xdg.Desktops)}");
         string[] tools = { "playerctl", "pactl", "wpctl", "wl-copy", "xclip", "xsel", "wtype", "xdotool", "wmctrl", "notify-send",
             "avahi-publish-service", "grim", "gnome-screenshot", "spectacle", "scrot", "magick", "convert", "gio", "xdg-open" };

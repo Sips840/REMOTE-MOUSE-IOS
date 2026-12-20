@@ -95,7 +95,9 @@ with `<Compile Remove>`. Published as one self contained `remotepad` file. See `
 - **Everything else** goes through the desktop's own tools, run with fixed argument lists: pactl / wpctl (volume,
   outputs, mixer), playerctl or gdbus (MPRIS now playing), wl-clipboard / xclip / xsel, wmctrl (X11 windows),
   .desktop files + gio / gtk-launch (apps), systemctl / loginctl (power), logind D-Bus (brightness),
-  notify-send instead of tray balloons, avahi-publish-service for mDNS. Missing tools give a readable `err`.
+  notify-send for the balloons, a StatusNotifierItem tray icon and menu over D-Bus (Tmds.DBus.Protocol; the top
+  bar on Ubuntu, GNOME elsewhere needs the AppIndicator extension), avahi-publish-service for mDNS. Missing tools
+  give a readable `err`.
 - **Storage**: `~/.config/RemotePad` (config, apps cache), `~/.local/state/RemotePad/logs`, received files in the
   XDG Downloads folder `/RemotePad`.
 - **Not on Linux yet**: laser, blank screen, find cursor; window switching on Wayland; mixer peak meters (always 0).

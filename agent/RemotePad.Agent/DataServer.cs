@@ -76,6 +76,7 @@ class DataServer
             if (device == null)
             {
                 Log.Warn($"File transfer from {peer} refused: not paired");
+                Panel.Event("error", $"File transfer from {peer} refused: not paired");
                 await TrySend(stream, timer, "not paired");
                 return;
             }
@@ -94,6 +95,7 @@ class DataServer
         catch (UserError ex)
         {
             Log.Warn($"File transfer with {peer}: {ex.Message}");
+            Panel.Event("error", $"File transfer: {ex.Message}");
             await TrySend(stream, timer, ex.Message);
         }
         catch (OperationCanceledException)
@@ -104,11 +106,13 @@ class DataServer
         {
             // Mostly the phone going away mid transfer; disk errors land here too and are worth telling.
             Log.Warn($"File transfer with {peer} failed: {ex.Message}");
+            Panel.Event("error", $"File transfer failed: {ex.Message}");
             if (!streaming) await TrySend(stream, timer, $"Transfer failed on the laptop: {ex.Message}");
         }
         catch (Exception ex)
         {
             Log.Error($"File transfer with {peer} failed: {ex}");
+            Panel.Event("error", $"File transfer failed: {ex.Message}");
             if (!streaming) await TrySend(stream, timer, $"Something went wrong on the laptop: {ex.Message}");
         }
     }
@@ -168,6 +172,7 @@ class DataServer
 
         await Send(stream, timer, new JsonObject { ["t"] = "put.ok", ["name"] = name, ["root"] = "received", ["path"] = name, ["size"] = size });
         Log.Say($"Received {name} ({Files.Size(size)}) from {from}");
+        Panel.Event("received", $"Received {name} ({Files.Size(size)}) from {from}");
         Tray.Received(name, from);
     }
 
@@ -180,6 +185,7 @@ class DataServer
         Clip.SetImage(buf.ToArray());
         await Send(stream, timer, new JsonObject { ["t"] = "put.ok", ["name"] = Session.OptStr(msg, "name") ?? "image", ["size"] = size });
         Log.Say($"Image from {from} is on the clipboard ({Files.Size(size)})");
+        Panel.Event("received", $"Image from {from} is on the clipboard");
     }
 
     static async Task Get(JsonObject msg, NetworkStream stream, CancellationTokenSource timer, string to, Action streaming)
@@ -223,6 +229,7 @@ class DataServer
             streaming();
             await Pump(file, stream, size, timer);
             Log.Say($"Sent {name} ({Files.Size(size)}) to {to}");
+            Panel.Event("sent", $"Sent {name} ({Files.Size(size)}) to {to}");
         }
         if (offer != null) Offers.Remove(offer);
     }
@@ -256,7 +263,7 @@ class DataServer
     static readonly char[] badNameChars = Path.GetInvalidFileNameChars()
         .Union("\"<>|:*?\\/").Union(Enumerable.Range(0, 32).Select(i => (char)i)).ToArray();
 
-    static string CleanName(string raw)
+    public static string CleanName(string raw)
     {
         // Cut at both / and \ on every OS, so "../../x" and "C:\x" are just x.
         var name = Path.GetFileName(raw.Replace('\\', '/'));

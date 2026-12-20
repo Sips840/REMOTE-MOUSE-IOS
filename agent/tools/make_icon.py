@@ -1,4 +1,5 @@
-"""Placeholder app icon for the agent: agent/RemotePad.Agent/app.ico (Windows exe icon, and the Linux app menu icon).
+"""Placeholder app icon for the agent: agent/RemotePad.Agent/app.ico (Windows exe and tray icon; on Linux the app menu,
+notification and tray icons, which is why there's a 22 px one too).
 
 A charcoal rounded square with a soft orange glowing ring and a white cursor. Every size is drawn on its own
 (8x supersampled, then scaled down) so the small ones stay crisp. Needs Pillow:
@@ -11,7 +12,7 @@ import sys
 
 from PIL import Image, ImageDraw, ImageFilter
 
-SIZES = [16, 24, 32, 48, 64, 256]
+SIZES = [16, 22, 24, 32, 48, 64, 256]
 SS = 8  # supersampling
 
 CHARCOAL = (0x2B, 0x2E, 0x33, 255)

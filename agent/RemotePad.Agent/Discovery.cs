@@ -11,6 +11,9 @@ static class Discovery
     static System.Diagnostics.Process? avahi;
 #endif
 
+    // How the phone finds this laptop, for the control panel.
+    public static string State { get; private set; } = "starting";
+
     public static void Start(int port)
     {
 #if !WINDOWS
@@ -28,11 +31,14 @@ static class Discovery
             mdns.Start();
             sd.Announce(profile);
             Log.Info($"Advertising {Environment.MachineName}._remotepad._tcp.local on port {port}");
+            State = "mDNS";
         }
         catch (Exception ex) when (ex is SocketException or InvalidOperationException or IOException)
         {
             Log.Warn($"mDNS advertising failed ({ex.Message}); the phone won't find this laptop by itself, use the manual IP");
+            Panel.Event("error", "Discovery failed: the phone won't find this laptop by itself, type its address in the app");
             Stop();
+            State = "off";
         }
     }
 
@@ -49,6 +55,7 @@ static class Discovery
             return false;
         }
         avahi = p;
+        State = "Avahi";
         Log.Info($"Advertising {Environment.MachineName}._remotepad._tcp.local on port {port} through Avahi");
         return true;
     }

@@ -6,8 +6,9 @@ message are the same code as the Windows build; only the parts that talk to the 
 (`RemotePad.Agent/Linux/`). Works on X11 and Wayland (GNOME, KDE Plasma, XFCE, Cinnamon, MATE, Sway, Hyprland) on
 Ubuntu, Debian, Fedora, Mint, Arch and the like. The wire protocol is in [../PROTOCOL.md](../PROTOCOL.md).
 
-There is no tray icon. Notifications (`notify-send`) take its place: the pairing PIN, a phone connecting, a file
-arriving, Send to results.
+It has a tray icon with a menu on desktops that show StatusNotifierItems (the top bar on Ubuntu, see
+[Tray icon](#tray-icon)), and uses notifications (`notify-send`) for the pairing PIN, a phone connecting, a file
+arriving and Send to results.
 
 ## Install
 
@@ -25,7 +26,7 @@ Everything goes into your home folder, no root needed for that part:
 | the `remotepad` command | symlink `~/.local/bin/remotepad` |
 | app menu entry | `~/.local/share/applications/remotepad.desktop` |
 | start at login | `~/.config/autostart/remotepad.desktop` (XDG autostart, runs `remotepad --background`) |
-| icon | `~/.local/share/icons/hicolor/256x256/apps/remotepad.png` (the 256 px image from `app.ico`) |
+| icon | `~/.local/share/icons/hicolor/<n>x<n>/apps/remotepad.png`, 22, 24, 32, 48 and 256 px (the images in `app.ico`) |
 | Send to RemotePad | file manager entries, see below |
 
 Next it checks which helper tools are missing (see [What needs which tool](#what-needs-which-tool)) and asks
@@ -59,15 +60,48 @@ later. Finally it starts the installed copy in the background (detached from the
 When the phone connects for the first time, the 6 digit PIN pops up as a notification that stays until the phone
 has paired. It's also in the log. After that the phone reconnects with its token, no PIN.
 
+## Tray icon
+
+RemotePad shows an icon through StatusNotifierItem, the D-Bus tray protocol that KDE, Ubuntu's AppIndicators and
+most panels speak:
+
+- **Ubuntu (GNOME)**: in the top bar, on the right. Ubuntu ships the "Ubuntu AppIndicators" extension switched on.
+- **GNOME elsewhere** (Fedora, Debian, Arch...): GNOME has no tray of its own. Install the **AppIndicator and
+  KStatusNotifierItem Support** extension (package `gnome-shell-extension-appindicator`, or from
+  [extensions.gnome.org](https://extensions.gnome.org/) with the Extension Manager app), switch it on
+  (`gnome-extensions enable appindicatorsupport@rgcjonas.gmail.com`) and log out and back in. RemotePad notices it
+  without a restart.
+- **KDE Plasma, XFCE, Cinnamon**: in the system tray, nothing to install. Sway and Hyprland: waybar's `tray` module.
+
+Click it for the menu:
+
+| item | does |
+|---|---|
+| Connected: *phone* / Waiting for your phone | status (greyed out) |
+| This laptop: *ip:port* | the address to type on the phone if it doesn't find the laptop (greyed out) |
+| Show pairing PIN | shows the PIN notification again; only while a phone is waiting to pair |
+| Open received files, Open screenshots, Open log | open the folder or today's log (`xdg-open`, else `gio open`) |
+| Start at login | ticked while the autostart entry exists; click to add or remove it (same as `--startup on\|off`) |
+| Forget paired phones... | asks with a Forget button on a notification, then does `--forget-all` and disconnects the phone. With an older `notify-send` that can't show buttons, click it twice (within 20 s) instead. |
+| About RemotePad | version, addresses, ports, paired phones, settings and log folders, as a notification |
+| Quit | stops RemotePad until the next login or start from the app menu |
+
+Without a tray (no `org.kde.StatusNotifierWatcher` on the session bus, as on GNOME without the extension) the log
+says "No tray on this desktop (install the AppIndicator extension to get one)" once and everything else works the
+same; the icon appears as soon as a tray shows up. `remotepad --status` says whether this desktop has one. The
+notifications show either way.
+
 ## Running
 
 - At login: the autostart entry runs `remotepad --background`.
 - App menu: **RemotePad** starts it if it isn't running; if it is, you get a notification saying so.
+- Tray menu: **Quit** stops it.
 - Terminal: `remotepad` (an installed copy, or `--portable` for any copy) runs in the foreground and prints what it's
   doing, including the PIN; Ctrl+C stops it. Closing the terminal stops it too; `--background` ones ignore that.
 - `remotepad --status` says whether it's running (and which phone is connected), the address to type on the
-  phone, the ports, paired phones, whether mouse and keyboard control is allowed, which optional tools it found, and
-  which helpers are missing, what each would unlock and the command that installs them.
+  phone, the ports, paired phones, whether mouse and keyboard control is allowed, whether the desktop has a tray,
+  which optional tools it found, and which helpers are missing, what each would unlock and the command that
+  installs them.
 
 There's only ever one per user (a lock file in `$XDG_RUNTIME_DIR`). It stops cleanly on SIGTERM (logout).
 
@@ -95,6 +129,7 @@ the tools it found.
 | power | `systemctl` and `loginctl` (systemd) | built in |
 | screenshots | GNOME: `gnome-screenshot`, then the Shell's own D-Bus call; elsewhere the first that works: `grim` (Sway, Hyprland), `gnome-screenshot`, `spectacle`, `xfce4-screenshooter`, ImageMagick `import` (X11), `scrot` (X11) | per desktop (`gnome-screenshot` on GNOME) |
 | notifications | `notify-send` | `libnotify-bin`, `libnotify`, `libnotify` |
+| tray icon | StatusNotifierItem over D-Bus (built in); on GNOME the AppIndicator extension, see [Tray icon](#tray-icon) | `gnome-shell-extension-appindicator` (GNOME only, Ubuntu has it) |
 | being found by the phone | `avahi-publish-service` when the Avahi daemon runs, else RemotePad's own mDNS | `avahi-utils`, `avahi-tools`, `avahi` |
 
 Everything at once:
@@ -205,7 +240,7 @@ again), and whether to delete settings, paired phones, screenshots and logs. Fil
 | `--install` | install or update for this user, then start it in the background |
 | `--with-helpers` | with `--install` when there's no terminal to ask in: install the missing helper packages too |
 | `--uninstall` | remove it again (see above) |
-| `--status` | running or not, address, ports, paired phones, input permission, tools found |
+| `--status` | running or not, address, ports, paired phones, input permission, tray, tools found |
 | `--background` | no terminal output and no install question; used by the login and app menu entries |
 | `--portable` | run from where it is, no install question |
 | `--port <n>` | listen on another port (saved); file transfer uses `<n> + 1` |
@@ -252,8 +287,9 @@ dotnet publish -f net8.0 -r linux-arm64 -c Release --self-contained true -p:Publ
 
 Each gives one file, `publish/<rid>/remotepad`, about 35 MB, that runs without .NET installed. The Linux build uses
 invariant globalization, so it also starts on minimal systems without libicu (nothing in the agent depends on culture
-data). It's an ordinary console program (`Exe`, no UI framework); a plain `dotnet run -f net8.0 -- --portable` works
-for development.
+data). It's an ordinary console program (`Exe`, no UI framework); the tray icon talks D-Bus through
+`Tmds.DBus.Protocol` (managed code, no libdbus needed). A plain `dotnet run -f net8.0 -- --portable` works for
+development.
 
 ### Testing
 
@@ -295,6 +331,9 @@ python3 agent/tools/e2e_test.py --bin publish/linux-x64/remotepad
   `remotepad --install` again and accept the password prompt, then log out and back in.
 - **Phone doesn't find the laptop**: firewall (see above), Avahi not running (RemotePad then advertises by itself,
   which some setups block), or guest / client isolation Wi-Fi. The manual IP from `remotepad --status` always works.
+- **No tray icon**: on GNOME outside Ubuntu, or if the Ubuntu AppIndicators extension was switched off (Extension
+  Manager, or `gnome-extensions list --enabled`), see [Tray icon](#tray-icon). `remotepad --status` says whether
+  the desktop has a tray at all. RemotePad works without one; the PIN and everything else come as notifications.
 - **No PIN notification**: install `notify-send`; the PIN is always in the log (and in the terminal when you run it
   there).
 - **Something says a tool is missing**: install it (see the table, or run `remotepad --install` again, which offers

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Security.Principal;
 
 namespace RemotePad;
@@ -21,8 +22,8 @@ static partial class Program
             return 1;
         }
 
-        bool forget = false, portable = false, quiet = false, fresh = false;
-        int? port = null;
+        bool forget = false, portable = false, quiet = false, fresh = false, panel = false;
+        int? port = null, after = null;
         string? startup = null, sendTo = null;
         for (int i = 0; i < args.Length; i++)
         {
@@ -50,6 +51,13 @@ static partial class Program
                 case "--installed": // set by the installer for the first start of the installed copy
                     fresh = true;
                     break;
+                case "--panel":
+                    panel = true;
+                    break;
+                case "--after" when i + 1 < args.Length && int.TryParse(args[i + 1], out var pid): // a restart from the panel
+                    after = pid;
+                    i++;
+                    break;
                 default:
                     MessageBox.Show(Usage($"Don't understand '{args[i]}'"), "RemotePad", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return 1;
@@ -68,12 +76,18 @@ static partial class Program
             return 0;
         }
 
+        // The control panel of the one already running, if there is one.
+        if (panel && Panel.OpenRunning()) return 0;
+        if (after is int old) WaitFor(old);
+
         if (!portable && !Setup.IsInstalledCopy && Setup.CanInstall && !Setup.Offer(args)) return 0;
 
         using var single = new Mutex(true, Setup.MutexName, out var first);
         if (!first)
         {
-            // Started again from the Start menu or a double click: the running one says so and this one leaves.
+            // Started again from the Start menu or a double click: open the running one's control panel. Not for the
+            // login start (--tray-quiet), and when that fails the running one says it's there.
+            if (!quiet && Panel.OpenRunning()) return 0;
             string? answer = null;
             try
             {
@@ -111,6 +125,7 @@ static partial class Program
         Background(fresh);
 
         if (!quiet) tray.Welcome(fresh);
+        if (panel) Panel.Open();
         Application.Run(tray);
 
         Shutdown();
@@ -127,6 +142,17 @@ static partial class Program
             Log.Info("Not running as administrator: Windows won't let the phone control elevated windows (Task Manager, installers, admin terminals)");
     }
 
+    // The RemotePad that restarted itself from the panel, so its mutex and ports are free before this one starts.
+    static void WaitFor(int pid)
+    {
+        try
+        {
+            using var p = Process.GetProcessById(pid);
+            p.WaitForExit(20_000);
+        }
+        catch (ArgumentException) { } // already gone
+    }
+
     static bool IsAdmin()
     {
         using var id = WindowsIdentity.GetCurrent();
@@ -136,7 +162,7 @@ static partial class Program
     static string Usage(string problem) => $"""
         {problem}
 
-        RemotePad [--port <n>] [--forget-all] [--portable] [--tray-quiet]
+        RemotePad [--port <n>] [--forget-all] [--portable] [--tray-quiet] [--panel]
         RemotePad --startup on|off | --sendto on|off
         RemotePad --send <file> [<file> ...]
 
@@ -144,6 +170,7 @@ static partial class Program
         --forget-all  forget every paired phone, then run
         --portable  run from where it is, no install offer
         --tray-quiet  start without the welcome notification (used at login)
+        --panel  open the control panel (of the RemotePad already running, if there is one)
         --startup on|off  start (or stop starting) RemotePad when you log in, then exit
         --sendto on|off  add or remove RemotePad in Explorer's Send to menu, then exit
         --send <files>  offer files to the connected phone through the running RemotePad

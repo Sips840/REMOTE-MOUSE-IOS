@@ -92,6 +92,16 @@ class Server
         }
     }
 
+    // A device was removed in the control panel: if it's the one connected, it goes too.
+    public bool Drop(Device d, string msg)
+    {
+        Session? s;
+        lock (gate) s = active;
+        if (s?.Device != d) return false;
+        s.Kick(msg);
+        return true;
+    }
+
     public void Stop()
     {
         listener?.Stop();

@@ -200,7 +200,11 @@ static partial class SendTo
                 Tray.Quit();
                 break;
             case "::show":
+#if WINDOWS
                 Tray.Note("RemotePad is already running in the tray");
+#else
+                Panel.Open();
+#endif
                 break;
             case "::status":
                 break;

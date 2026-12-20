@@ -22,6 +22,8 @@ class Config
     public List<Device> Devices { get; set; } = new();
     public List<string> HiddenApps { get; set; } = new();
     public bool SendTo { get; set; } = true;
+    // Desktop notifications (pairing PIN, phone connected, file received). The control panel turns them off.
+    public bool Notify { get; set; } = true;
 
 #if WINDOWS
     public static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RemotePad");
@@ -104,16 +106,37 @@ class Config
         return hit;
     }
 
-    public static string AddDevice(string name)
+    public static (string Token, Device Device) AddDevice(string name)
     {
         var token = Base64Url(RandomNumberGenerator.GetBytes(32));
         var now = DateTime.UtcNow;
+        var d = new Device { Name = name, TokenHash = Hash(token), PairedAt = now, LastSeen = now };
         lock (gate)
         {
-            Current.Devices.Add(new Device { Name = name, TokenHash = Hash(token), PairedAt = now, LastSeen = now });
+            Current.Devices.Add(d);
         }
         Save();
-        return token;
+        return (token, d);
+    }
+
+    // The panel names a device by the start of its token hash; the hash itself never leaves the laptop anyway.
+    public static string Id(Device d) => d.TokenHash.Length >= 16 ? d.TokenHash[..16] : d.TokenHash;
+
+    public static List<Device> Snapshot()
+    {
+        lock (gate) return Current.Devices.ToList();
+    }
+
+    public static Device? Remove(string id)
+    {
+        Device? hit;
+        lock (gate)
+        {
+            hit = Current.Devices.Find(d => Id(d) == id);
+            if (hit != null) Current.Devices.Remove(hit);
+        }
+        if (hit != null) Save();
+        return hit;
     }
 
     public static void Touch(Device d, string name)
@@ -138,6 +161,6 @@ class Config
         return n;
     }
 
-    static string Base64Url(byte[] data) =>
+    public static string Base64Url(byte[] data) =>
         Convert.ToBase64String(data).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 }

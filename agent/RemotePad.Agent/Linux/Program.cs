@@ -18,7 +18,7 @@ static partial class Program
             return 1;
         }
 
-        bool forget = false, portable = false, background = false, fresh = false, install = false, uninstall = false, status = false, helpers = false;
+        bool panel = false, forget = false, portable = false, background = false, fresh = false, install = false, uninstall = false, status = false, helpers = false;
         int? port = null;
         string? startup = null, sendTo = null;
         for (int i = 0; i < args.Length; i++)
@@ -40,6 +40,9 @@ static partial class Program
                     break;
                 case "--portable":
                     portable = true;
+                    break;
+                case "--panel":
+                    panel = true;
                     break;
                 case "--background":
                 case "--tray-quiet":
@@ -88,11 +91,14 @@ static partial class Program
             return 0;
         }
 
+        if (panel && Panel.OpenRunning()) return 0;
+
         if (!portable && !background && !Setup.IsInstalledCopy && Setup.CanInstall && Setup.Interactive && !Setup.Offer(args)) return 0;
 
         if (!Setup.Lock())
         {
-            // Started again from the app menu or a terminal: the running one says so and this one leaves.
+            // Started again from the app menu or a terminal: open the running one's panel, else it says so.
+            if (!background && Panel.OpenRunning()) return 0;
             string? answer = null;
             try
             {
@@ -133,6 +139,7 @@ static partial class Program
 
         Background(fresh);
         Tray.Welcome(fresh);
+        if (panel) Panel.Open();
         if (Log.Echo) Console.WriteLine("RemotePad is running. Open RemotePad on your phone to connect; Ctrl+C stops it.");
 
         Tray.WaitForQuit();
@@ -168,6 +175,7 @@ static partial class Program
         --status  is it running, its address and the paired phones
         --port <n>  listen on another port (saved), default 50505; file transfer uses the next port up
         --forget-all  forget every paired phone, then run
+        --panel  open the RemotePad control panel window (starts RemotePad first if needed)
         --portable  run from where it is, no install offer
         --background  no terminal output (used at login and by the app menu)
         --startup on|off  start (or stop starting) RemotePad when you log in, then exit

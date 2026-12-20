@@ -45,11 +45,13 @@
 
   <ItemGroup Condition="!$(TargetFramework.StartsWith('net8.0-windows'))">
     <Compile Remove="Windows/**" />
+    <!-- The tray icon (StatusNotifierItem and its menu) over the session bus; pure managed, no libdbus. -->
+    <PackageReference Include="Tmds.DBus.Protocol" Version="0.95.2" />
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Also inside the exe as a resource: the tray icon and dialogs on Windows, the 256 px PNG in it for the
-         app menu and notifications on Linux. ApplicationIcon only covers Explorer. -->
+    <!-- Also inside the exe as a resource: the tray icon and dialogs on Windows; on Linux its PNGs become the app
+         menu, notification and tray icons. ApplicationIcon only covers Explorer. -->
     <EmbeddedResource Include="app.ico" LogicalName="app.ico" />
     <!-- mDNS when Avahi isn't there to do it. -->
     <PackageReference Include="Makaretu.Dns.Multicast" Version="0.27.0" />

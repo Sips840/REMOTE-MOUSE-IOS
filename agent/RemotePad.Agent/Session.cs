@@ -63,6 +63,11 @@ class Session
     uint lastClipSeq;
 
     public string Name => name;
+    public string Peer => peer;
+
+    // The paired device this session belongs to and when it paired; for the control panel.
+    public Device? Device { get; private set; }
+    public DateTime Since { get; private set; }
 
     // welcome / pair.ok has gone out, so pushes like file.offer may follow. Set by Offers.Attach.
     public volatile bool Ready;
@@ -105,9 +110,11 @@ class Session
             }
             server.Gone(this);
             Tray.Left(this);
+            Panel.Unpin(this);
             await ticker;
             client.Dispose();
             Log.Say(paired ? $"{name} disconnected" : $"{peer} disconnected");
+            if (paired) Panel.Event("disconnected", $"{name} disconnected");
         }
     }
 
@@ -202,12 +209,14 @@ class Session
                 lastHotErr = now;
             }
             Log.Warn($"{t}: {ex.Message}");
+            if (!hot.Contains(t)) Panel.Event("error", $"{t}: {ex.Message}");
             Send(Err(rid, ex.Message));
         }
         catch (Exception ex)
         {
             // Bugs or Windows weirdness: log the whole thing, keep the session alive.
             Log.Error($"{t} failed: {ex}");
+            Panel.Event("error", $"{t} failed: {ex.Message}");
             Send(Err(rid, $"Something went wrong on the laptop: {ex.Message}"));
         }
     }
@@ -310,6 +319,7 @@ class Session
             case "apps.launch":
                 var launched = await Apps.Launch(Str(m, "id"));
                 Log.Say($"Launching {launched.Name}");
+                Panel.Event("app", $"{name} opened {launched.Name}");
                 return Ok($"Opening {launched.Name}");
 
             case "win.list": return new JsonObject { ["t"] = "windows", ["items"] = WinList.List() };
@@ -325,6 +335,7 @@ class Session
             case "url.open":
                 var url = OpenUrl(Str(m, "u"));
                 Log.Say($"Opening {url}");
+                Panel.Event("url", $"{name} opened {url}");
                 return Ok();
 
             case "clip.set":
@@ -353,7 +364,9 @@ class Session
                 var action = Str(m, "a");
                 var delay = Num(m, "delay", 0);
                 if (delay is < 0 or > 600) throw new UserError("Delay must be between 0 and 600 seconds");
-                return Ok(Power.Run(action, (int)delay));
+                var done = Power.Run(action, (int)delay);
+                Panel.Event("power", $"{name}: {done}");
+                return Ok(done);
 
             default:
                 throw new UserError($"Unknown message type '{t}'");
@@ -371,10 +384,14 @@ class Session
         {
             paired = true;
             pin = null;
+            Device = d;
+            Since = DateTime.UtcNow;
             Config.Touch(d, name);
             server.Promote(this);
             Log.Say($"{name} connected from {peer}");
             Tray.Paired(this);
+            Panel.Unpin(this);
+            Panel.Event("connected", $"{name} connected from {peer}");
         }
         else if (!paired)
         {
@@ -400,6 +417,8 @@ class Session
     {
         Log.Say($"Pairing requested by {name} ({peer}), PIN {pin}");
         Tray.PinAsked(this, pin!);
+        Panel.Pin(this, pin!);
+        Panel.Event("pairing", $"{name} wants to pair");
     }
 
     JsonObject Pair(JsonObject m)
@@ -415,18 +434,23 @@ class Session
         };
         if (CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(given), Encoding.ASCII.GetBytes(pin)))
         {
-            var token = Config.AddDevice(name);
+            var (token, dev) = Config.AddDevice(name);
             paired = true;
             pin = null;
+            Device = dev;
+            Since = DateTime.UtcNow;
             server.Promote(this);
             Log.Say($"Paired with {name} ({peer})");
             Tray.Paired(this);
+            Panel.Unpin(this);
+            Panel.Event("paired", $"Paired with {name}");
             return new JsonObject { ["t"] = "pair.ok", ["token"] = token };
         }
 
         wrongPins++;
         var left = Math.Max(0, MaxPins - wrongPins);
         Log.Warn($"Wrong PIN from {name} ({peer}), {left} attempt(s) left");
+        Panel.Event("pair-failed", left > 0 ? $"Wrong PIN from {name}, {left} attempt(s) left" : $"Wrong PIN from {name}, too many attempts");
         var fail = new JsonObject { ["t"] = "pair.fail", ["msg"] = left > 0 ? "Wrong PIN" : "Wrong PIN, too many attempts", ["left"] = left };
         if (left > 0) return fail;
 
@@ -471,6 +495,7 @@ class Session
         Send(ok);
         Offers.Add(new Offer(Guid.NewGuid().ToString("N"), info.FullName, info.Name, info.Length, DateTime.UtcNow), server);
         Log.Say($"Screenshot {info.Name} ({Files.Size(info.Length)}) sent to {name}");
+        Panel.Event("screenshot", $"{name} took a screenshot ({info.Name})");
         return NoReply;
     }
 

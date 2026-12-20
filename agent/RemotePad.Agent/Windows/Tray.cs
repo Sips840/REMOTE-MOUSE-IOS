@@ -48,8 +48,12 @@ class Tray : ApplicationContext
         showPin = Item("Show pairing PIN", ShowPin);
         startup = Item("Start with Windows", ToggleStartup);
         var menu = new ContextMenuStrip { Renderer = new Dark(), ShowImageMargin = false, ShowCheckMargin = true };
+        var panel = Item("Open RemotePad", Panel.Open);
+        panel.Font = new Font(menu.Font, FontStyle.Bold); // the double click action
         menu.Items.AddRange(new ToolStripItem[]
         {
+            panel,
+            new ToolStripSeparator(),
             status,
             address,
             showPin,
@@ -70,7 +74,7 @@ class Tray : ApplicationContext
         icon = new NotifyIcon { Icon = AppIcon(SystemInformation.SmallIconSize.Width), ContextMenuStrip = menu, Visible = true };
         icon.MouseDoubleClick += (_, e) =>
         {
-            if (e.Button == MouseButtons.Left) ShowAbout();
+            if (e.Button == MouseButtons.Left) Panel.Open();
         };
         icon.BalloonTipClicked += (_, _) => balloonClick?.Invoke();
         current = this;
@@ -114,7 +118,7 @@ class Tray : ApplicationContext
         "If the RemotePad app can't find or reach this PC, click here to allow RemotePad through Windows Firewall.", t.Firewall));
 
     public void Welcome(bool fresh) => Balloon(fresh ? "RemotePad is installed" : "RemotePad is running",
-        "It lives here in the tray. Open RemotePad on your phone to connect; right click this icon for options.");
+        "It lives here in the tray. Open RemotePad on your phone to connect; double click this icon for the control panel.");
 
     void OnPaired(Session s)
     {
@@ -164,8 +168,10 @@ class Tray : ApplicationContext
 
     static string Spaced(string pin) => pin.Length == 6 ? $"{pin[..3]} {pin[3..]}" : pin;
 
+    // Off when notifications are turned off in the control panel; the PIN window still shows.
     void Balloon(string title, string text, Action? click = null)
     {
+        if (!Config.Current.Notify) return;
         balloonClick = click;
         icon.ShowBalloonTip(5000, title, text, ToolTipIcon.None);
     }
