@@ -51,6 +51,11 @@ PROVIDERS = {
     },
 }
 
+def _has_whisper() -> bool:
+    import importlib.util
+    return importlib.util.find_spec("faster_whisper") is not None
+
+
 DEFAULT_SETTINGS: dict = {
     "assistant_name": "Ember",
     "wake_word": "ember",
@@ -67,11 +72,14 @@ DEFAULT_SETTINGS: dict = {
     "speak_replies": True,
     "voice_name": "",
     "voice_rate": 1.0,
-    "stt_engine": "browser",  # "browser" or "whisper" (offline, needs faster-whisper)
+    # "browser" (Chrome/Edge speech) or "whisper" (offline, needs faster-whisper).
+    # Linux defaults to Whisper when it is installed: Chromium on Linux has no browser speech.
+    "stt_engine": "whisper" if sys.platform.startswith("linux") and _has_whisper() else "browser",
     "whisper_model": "base.en",
     "search_engine": "https://duckduckgo.com/?q={query}",
     "app_aliases": {},  # {"budget": "C:\\Users\\me\\Documents\\budget.xlsx"}
     "dry_run_actions": False,  # describe PC actions instead of doing them
+    "open_as_app": True,  # open Ember in its own window (Chrome/Edge app mode) when possible
     "history_turns": 12,
     "onboarded": False,
 }
@@ -85,8 +93,12 @@ def data_dir() -> Path:
         path = Path(env).expanduser()
     elif sys.platform.startswith("win"):
         path = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming")) / APP_NAME
+    elif sys.platform == "darwin":
+        path = Path.home() / "Library" / "Application Support" / APP_NAME
+    elif (Path.home() / ".ember").is_dir():
+        path = Path.home() / ".ember"  # early installs kept data here
     else:
-        path = Path.home() / ".ember"
+        path = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "ember"
     path.mkdir(parents=True, exist_ok=True)
     return path
 
@@ -99,6 +111,10 @@ def exports_dir() -> Path:
     path = data_dir() / "exports"
     path.mkdir(parents=True, exist_ok=True)
     return path
+
+
+def log_path() -> Path:
+    return data_dir() / "ember.log"
 
 
 def uploads_dir() -> Path:

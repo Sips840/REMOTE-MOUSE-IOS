@@ -19,6 +19,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable
 
+from . import platform_apps
 from .db import Database
 
 
@@ -69,6 +70,26 @@ APP_SYNONYMS = {
     "microsoft excel": "excel", "ms excel": "excel", "control panel": "settings",
     "system settings": "settings", "music": "spotify", "email": "mail", "cmd": "terminal",
     "command prompt": "terminal", "powershell": "terminal",
+}
+# Linux: what to look for in the app menu when someone names a Windows app.
+LINUX_MENU_NAMES = {
+    "excel": ["libreoffice-calc", "LibreOffice Calc", "onlyoffice", "gnumeric"],
+    "word": ["libreoffice-writer", "LibreOffice Writer", "onlyoffice", "abiword"],
+    "powerpoint": ["libreoffice-impress", "LibreOffice Impress", "onlyoffice"],
+    "outlook": ["thunderbird", "evolution", "geary"],
+    "mail": ["thunderbird", "evolution", "geary"],
+    "file explorer": ["org.gnome.Nautilus", "Files", "dolphin", "thunar", "nemo"],
+    "calculator": ["org.gnome.Calculator", "Calculator", "kcalc", "galculator"],
+    "settings": ["gnome-control-center", "Settings", "systemsettings"],
+    "terminal": ["org.gnome.Terminal", "org.gnome.Console", "Terminal", "konsole", "xfce4-terminal"],
+    "task manager": ["gnome-system-monitor", "System Monitor", "plasma-systemmonitor"],
+    "paint": ["gimp", "pinta", "krita"],
+    "camera": ["org.gnome.Snapshot", "cheese", "Camera"],
+    "notepad": ["org.gnome.TextEditor", "gedit", "Text Editor", "kate", "mousepad"],
+    "calendar": ["org.gnome.Calendar", "Calendar"],
+    "edge": ["microsoft-edge", "Microsoft Edge"],
+    "chrome": ["google-chrome", "Google Chrome", "chromium"],
+    "vs code": ["code", "Visual Studio Code", "codium"],
 }
 SAFE_APP_NAME = re.compile(r"^[\w .+\-]{1,60}$", re.UNICODE)
 
@@ -132,11 +153,16 @@ class Toolbox:
             else:
                 subprocess.Popen(["open", target])
         else:
-            parts = target.split()
-            if kind == "app" and shutil.which(parts[0]):
-                subprocess.Popen(parts, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            quiet = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL, "start_new_session": True}
+            if kind == "app":
+                parts = target.split()
+                if not shutil.which(parts[0]):
+                    raise FileNotFoundError(f"{parts[0]} is not installed")
+                subprocess.Popen(parts, **quiet)
+            elif shutil.which("xdg-open"):
+                subprocess.Popen(["xdg-open", target], **quiet)
             else:
-                subprocess.Popen(["xdg-open", target], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                raise FileNotFoundError("xdg-open is not available")
 
     # ---------------------------------------------------------------- apps
     def resolve_app(self, name: str) -> tuple[str, str, str]:
@@ -160,8 +186,27 @@ class Toolbox:
 
     def tool_open_app(self, name: str) -> ToolResult:
         display, kind, target = self.resolve_app(name)
+        entry = None
+        if kind == "app" and _platform_key() == "linux":
+            # Find it the way the app menu does (.desktop entries, Flatpak, Snap).
+            entries = platform_apps.list_desktop_entries()
+            for candidate in [display, *LINUX_MENU_NAMES.get(display, []), target.split()[0]]:
+                entry = platform_apps.find_desktop_entry(candidate, entries)
+                if entry:
+                    break
+            if entry:
+                display = entry.name
         if self.dry_run:
             return ToolResult(True, f"(Practice mode) I would open {display}.", {"target": target, "kind": kind})
+        if entry is not None:
+            try:
+                if self._launcher:
+                    self._launcher("desktop", entry.id)
+                else:
+                    platform_apps.launch_desktop_entry(entry)
+                return ToolResult(True, f"Opening {entry.name}.", {"desktop_entry": entry.id, "kind": "desktop"})
+            except OSError:
+                pass  # fall back to running the command directly
         try:
             self._launch("url" if kind == "url" else ("app" if kind == "app" else "uri"), target)
         except (OSError, FileNotFoundError) as exc:

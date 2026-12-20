@@ -203,3 +203,29 @@ def test_index_and_static(app_env):
     client, *_ = app_env
     assert "Ember" in client.get("/").text
     assert client.get("/static/app.js").status_code == 200
+
+
+def test_shutdown_requires_running_server(app_env):
+    client, *_ = app_env
+    assert client.post("/api/shutdown").status_code == 409
+
+
+def test_transcribe_without_whisper(app_env, monkeypatch):
+    from ember import stt
+    client, *_ = app_env
+    monkeypatch.setattr(stt, "available", lambda: False)
+    r = client.post("/api/transcribe", files={"audio": ("a.wav", b"RIFF0000", "audio/wav")})
+    assert r.status_code == 501 and "requirements-voice" in r.json()["detail"]
+
+
+def test_load_wav_resamples_to_16k(tmp_path):
+    np = pytest.importorskip("numpy")
+    import wave
+    from ember.stt import load_wav
+    path = tmp_path / "tone.wav"
+    samples = (np.sin(np.linspace(0, 440 * 2 * np.pi, 48000)) * 20000).astype("<i2")
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(2); w.setsampwidth(2); w.setframerate(48000)
+        w.writeframes(np.repeat(samples, 2).tobytes())
+    audio = load_wav(path)
+    assert audio.dtype == np.float32 and len(audio) == 16000 and abs(audio).max() <= 1.0

@@ -12,6 +12,11 @@ def isolated_home(tmp_path, monkeypatch):
     monkeypatch.setenv("EMBER_HOME", str(tmp_path / "home"))
     monkeypatch.delenv("NVIDIA_API_KEY", raising=False)
     monkeypatch.delenv("EMBER_DRY_RUN", raising=False)
+    # Don't let apps installed on the test machine change results.
+    apps = tmp_path / "applications"
+    apps.mkdir()
+    from ember import platform_apps
+    monkeypatch.setattr(platform_apps, "desktop_dirs", lambda: [apps])
     yield tmp_path
 
 

@@ -755,13 +755,13 @@
   const useWhisper = () => state.settings && state.settings.stt_engine === "whisper";
 
   const ptt = { rec: null, active: false };
-  const handsFree = { rec: null, active: false, awakeUntil: 0, paused: false };
-  const recorder = { media: null, chunks: [], stream: null, timer: null, analyser: null, raf: 0 };
+  const handsFree = { rec: null, active: false, awakeUntil: 0, paused: false, whisper: null };
+  const recorder = { active: null };
 
   function setInterim(text) { $("#interim").textContent = text || ""; }
 
   function micAvailable() {
-    return useWhisper() ? !!(navigator.mediaDevices && window.MediaRecorder) : !!SR;
+    return useWhisper() ? !!(navigator.mediaDevices && (window.AudioContext || window.webkitAudioContext)) : !!SR;
   }
 
   function micError(err) {
@@ -784,7 +784,7 @@
         { type: "error", action: { label: "Settings", fn: () => openPanel("settings") } });
       return;
     }
-    if (useWhisper()) return recorder.media ? stopRecording() : startRecording();
+    if (useWhisper()) return recorder.active ? stopRecording() : startRecording();
     if (ptt.active) { ptt.rec && ptt.rec.stop(); return; }
     stopSpeaking();
     const wasHandsFree = handsFree.active;
@@ -817,76 +817,137 @@
     try { rec.start(); } catch (e) { micError(e.message); }
   }
 
+  /* Offline push-to-talk: capture raw audio, stop on silence, send WAV to Whisper. */
   async function startRecording() {
+    let stream;
     try {
-      recorder.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
     } catch (e) {
       micError("not-allowed");
       return;
     }
     stopSpeaking();
-    recorder.chunks = [];
-    recorder.media = new MediaRecorder(recorder.stream);
-    recorder.media.ondataavailable = (e) => { if (e.data.size) recorder.chunks.push(e.data); };
-    recorder.media.onstop = transcribeRecording;
-    recorder.media.start();
+    const wasHandsFree = handsFree.active;
+    if (wasHandsFree) pauseHandsFree();
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const src = ctx.createMediaStreamSource(stream);
+    const node = ctx.createScriptProcessor(4096, 1, 1);
+    src.connect(node);
+    node.connect(ctx.destination);
+    const frames = [];
+    const started = performance.now();
+    let lastLoud = performance.now();
+    let heard = false;
+    node.onaudioprocess = (e) => {
+      const data = new Float32Array(e.inputBuffer.getChannelData(0));
+      frames.push(data);
+      let sum = 0;
+      for (let i = 0; i < data.length; i++) sum += data[i] * data[i];
+      const rms = Math.sqrt(sum / data.length);
+      if (orb) orb.setLevel(Math.min(1, rms * 8));
+      const now = performance.now();
+      if (rms > 0.015) { lastLoud = now; heard = true; }
+      // stop 1.5 s after you stop talking, after 5 s of nothing, or at 20 s
+      if ((heard && now - lastLoud > 1500) || (!heard && now - started > 5000) || now - started > 20000) stopRecording();
+    };
+    recorder.active = { ctx, src, node, stream, frames, wasHandsFree, rate: ctx.sampleRate, heard: () => heard };
     $("#mic-btn").classList.add("listening");
     setOrb("listening", "Listening (offline)");
-    setInterim("Speak now, then tap the mic again.");
-    // live level for the orb + auto stop after silence
-    try {
-      const ctx = new (window.AudioContext || window.webkitAudioContext)();
-      const src = ctx.createMediaStreamSource(recorder.stream);
-      const an = ctx.createAnalyser();
-      an.fftSize = 512;
-      src.connect(an);
-      const data = new Uint8Array(an.fftSize);
-      let lastLoud = performance.now();
-      const started = performance.now();
-      const tick = () => {
-        an.getByteTimeDomainData(data);
-        let peak = 0;
-        for (const v of data) peak = Math.max(peak, Math.abs(v - 128) / 128);
-        if (orb) orb.setLevel(peak * 2);
-        if (peak > 0.06) lastLoud = performance.now();
-        const now = performance.now();
-        if ((now - started > 1500 && now - lastLoud > 1800) || now - started > 20000) { stopRecording(); ctx.close(); return; }
-        recorder.raf = requestAnimationFrame(tick);
-      };
-      tick();
-    } catch (e) { /* level meter is optional */ }
+    setInterim("Speak now. I'll stop when you pause, or tap the mic.");
   }
 
   function stopRecording() {
-    cancelAnimationFrame(recorder.raf);
-    if (recorder.media && recorder.media.state !== "inactive") recorder.media.stop();
-    if (recorder.stream) recorder.stream.getTracks().forEach((t) => t.stop());
+    const r = recorder.active;
+    if (!r) return;
+    recorder.active = null;
+    try { r.node.disconnect(); r.src.disconnect(); r.ctx.close(); } catch (e) { /* ignore */ }
+    r.stream.getTracks().forEach((t) => t.stop());
     $("#mic-btn").classList.remove("listening");
     if (orb) orb.setLevel(0);
+    transcribeRecording(r);
   }
 
-  async function transcribeRecording() {
-    const blob = new Blob(recorder.chunks, { type: recorder.media.mimeType || "audio/webm" });
-    recorder.media = null;
-    if (blob.size < 2000) { setInterim(""); setOrb("idle"); return; }
-    setOrb("thinking", "Transcribing");
-    setInterim("Transcribing on this PC... (the first time downloads the speech model)");
-    try {
-      const res = await upload("/api/transcribe", new File([blob], "clip.webm", { type: blob.type }), "audio");
+  async function transcribeRecording(r) {
+    const resume = () => { if (r.wasHandsFree) resumeHandsFree(); };
+    if (!r.heard()) {
       setInterim("");
-      if (res.text) sendText(res.text, "voice");
+      setOrb("idle");
+      toast("I didn't hear anything. Check your microphone and try again.");
+      resume();
+      return;
+    }
+    setOrb("thinking", "Transcribing");
+    setInterim("Transcribing on this PC... (the first time downloads the speech model, about 150 MB)");
+    try {
+      const wav = encodeWav(r.frames, r.rate);
+      const res = await upload("/api/transcribe", new File([wav], "clip.wav", { type: "audio/wav" }), "audio");
+      setInterim("");
+      if (res.text) await sendText(res.text, "voice");
       else { toast("I didn't catch that. Try again a little closer to the mic."); setOrb("idle"); }
     } catch (e) {
       setInterim("");
       setOrb("idle");
       toast(e.message, { type: "error", action: e.status === 501 ? { label: "Use browser speech", fn: () => saveSettings({ stt_engine: "browser" }) } : null });
+    } finally {
+      resume();
     }
   }
 
-  // ---- hands-free: continuous recognition listening for the wake word
+  // ---- hands-free: listen for the wake word
+  function editDistance(a, b) {
+    const dp = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+    for (let j = 1; j <= b.length; j++) dp[0][j] = j;
+    for (let i = 1; i <= a.length; i++) {
+      for (let j = 1; j <= b.length; j++) {
+        dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      }
+    }
+    return dp[a.length][b.length];
+  }
+
+  /* Find the wake word in what was heard ("Amber" still counts for "ember").
+     Returns the command after it, "" if only the wake word was said, or null. */
+  function afterWakeWord(said) {
+    const ww = wakeWord().replace(/[^a-z0-9 ]/g, "").trim();
+    if (!ww) return null;
+    const words = said.split(/\s+/).filter(Boolean);
+    const wwWords = ww.split(" ");
+    for (let i = 0; i + wwWords.length <= words.length; i++) {
+      const chunk = words.slice(i, i + wwWords.length).join(" ").toLowerCase().replace(/[^a-z0-9 ]/g, "");
+      const close = chunk === ww || (ww.length >= 5 && editDistance(chunk, ww) <= 1);
+      if (close) return words.slice(i + wwWords.length).join(" ").replace(/^[\s,.!?:]+/, "").trim();
+    }
+    return null;
+  }
+
+  /* One final phrase heard in hands-free mode (from either speech engine). */
+  function handleHeard(said) {
+    said = (said || "").trim();
+    if (!said) return;
+    const awake = Date.now() < handsFree.awakeUntil;
+    const command = afterWakeWord(said);
+    if (command !== null && command.length > 1) {
+      handsFree.awakeUntil = 0;
+      setInterim("");
+      sendText(command, "voice");
+    } else if (command !== null) {
+      handsFree.awakeUntil = Date.now() + 8000;
+      setOrb("listening", "I'm listening");
+      setInterim("");
+    } else if (awake) {
+      handsFree.awakeUntil = 0;
+      setInterim("");
+      sendText(said, "voice");
+    } else {
+      setInterim("");
+    }
+  }
+
   function startHandsFree() {
+    if (useWhisper()) return startHandsFreeWhisper();
     if (!SR) {
-      toast("Hands-free needs Chrome or Edge (browser speech).", { type: "error" });
+      toast("Hands-free needs Chrome or Edge, or Offline speech (Whisper) in Settings.", { type: "error",
+        action: { label: "Settings", fn: () => openPanel("settings") } });
       $("#handsfree").checked = false;
       return;
     }
@@ -898,7 +959,7 @@
   }
 
   function runHandsFree() {
-    if (!handsFree.active || handsFree.paused || handsFree.rec) return;
+    if (!handsFree.active || handsFree.paused || handsFree.rec || handsFree.whisper) return;
     const rec = new SR();
     rec.lang = navigator.language || "en-US";
     rec.continuous = true;
@@ -906,40 +967,16 @@
     rec.onresult = (e) => {
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const said = e.results[i][0].transcript.trim();
-        const lower = said.toLowerCase();
-        const ww = wakeWord();
-        const idx = lower.indexOf(ww);
-        const awake = Date.now() < handsFree.awakeUntil;
         if (!e.results[i].isFinal) {
-          if (idx >= 0 || awake) setInterim(said);
+          if (afterWakeWord(said) !== null || Date.now() < handsFree.awakeUntil) setInterim(said);
           continue;
         }
-        if (idx >= 0) {
-          const command = said.slice(idx + ww.length).replace(/^[\s,.!?:]+/, "").trim();
-          if (command.split(/\s+/).length >= 1 && command.length > 1) {
-            handsFree.awakeUntil = 0;
-            setInterim("");
-            sendText(command, "voice");
-          } else {
-            handsFree.awakeUntil = Date.now() + 8000;
-            setOrb("listening", "I'm listening");
-            setInterim("");
-          }
-        } else if (awake && said) {
-          handsFree.awakeUntil = 0;
-          setInterim("");
-          sendText(said, "voice");
-        } else {
-          setInterim("");
-        }
+        handleHeard(said);
       }
     };
     rec.onerror = (e) => {
-      if (e.error === "not-allowed" || e.error === "service-not-allowed" || e.error === "audio-capture") {
+      if (["not-allowed", "service-not-allowed", "audio-capture", "network"].includes(e.error)) {
         micError(e.error);
-        stopHandsFree();
-      } else if (e.error === "network") {
-        micError("network");
         stopHandsFree();
       }
     };
@@ -952,6 +989,106 @@
     try { rec.start(); } catch (e) { handsFree.rec = null; }
   }
 
+  /* Offline hands-free: detect phrases by loudness, transcribe each on this PC. */
+  async function startHandsFreeWhisper() {
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    } catch (e) {
+      micError("not-allowed");
+      $("#handsfree").checked = false;
+      return;
+    }
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const src = ctx.createMediaStreamSource(stream);
+    const node = ctx.createScriptProcessor(4096, 1, 1);
+    src.connect(node);
+    node.connect(ctx.destination);  // required for processing; outputs silence
+    const vad = { pre: [], frames: [], speaking: false, loud: 0, quiet: 0, floor: 0.01, pending: false };
+    const frameSec = 4096 / ctx.sampleRate;
+    node.onaudioprocess = (e) => {
+      const data = new Float32Array(e.inputBuffer.getChannelData(0));
+      let sum = 0;
+      for (let i = 0; i < data.length; i++) sum += data[i] * data[i];
+      const rms = Math.sqrt(sum / data.length);
+      const blocked = handsFree.paused || state.busy || vad.pending || ("speechSynthesis" in window && speechSynthesis.speaking);
+      if (!vad.speaking) vad.floor = vad.floor * 0.95 + rms * 0.05;
+      const threshold = Math.max(0.012, vad.floor * 2.5);
+      if (orb && !blocked) orb.setLevel(Math.min(1, rms * 8));
+      if (blocked) { vad.speaking = false; vad.frames = []; vad.pre = []; vad.loud = 0; return; }
+      if (!vad.speaking) {
+        vad.pre.push(data);
+        if (vad.pre.length > 4) vad.pre.shift();
+        if (rms > threshold) {
+          if (++vad.loud >= 2) { vad.speaking = true; vad.frames = vad.pre.slice(); vad.quiet = 0; }
+        } else vad.loud = 0;
+        return;
+      }
+      vad.frames.push(data);
+      vad.quiet = rms < threshold ? vad.quiet + 1 : 0;
+      const dur = vad.frames.length * frameSec;
+      if (vad.quiet * frameSec > 0.8 || dur > 12) {
+        const frames = vad.frames;
+        vad.speaking = false; vad.frames = []; vad.pre = []; vad.loud = 0;
+        if (dur - vad.quiet * frameSec < 0.35) return;  // a click or cough
+        vad.pending = true;
+        setInterim("...");
+        const wav = encodeWav(frames, ctx.sampleRate);
+        upload("/api/transcribe", new File([wav], "phrase.wav", { type: "audio/wav" }), "audio")
+          .then((r) => handleHeard(r.text))
+          .catch((err) => {
+            setInterim("");
+            if (err.status === 501) {
+              toast(err.message, { type: "error" });
+              stopHandsFree();
+            }
+          })
+          .finally(() => { vad.pending = false; });
+      }
+    };
+    handsFree.whisper = { ctx, stream, node, src };
+    handsFree.active = true;
+    store.set("handsfree", true);
+    setOrb("listening", `Say "${wakeWord()}"`);
+    toast(`Hands-free on (offline speech). Say "${wakeWord()}" followed by a command.`, { type: "success" });
+  }
+
+  function stopHandsFreeWhisper() {
+    const w = handsFree.whisper;
+    if (!w) return;
+    try { w.node.disconnect(); w.src.disconnect(); w.ctx.close(); } catch (e) { /* ignore */ }
+    w.stream.getTracks().forEach((t) => t.stop());
+    handsFree.whisper = null;
+    if (orb) orb.setLevel(0);
+  }
+
+  /* 16 kHz mono 16-bit WAV, small enough to send quickly. */
+  function encodeWav(frames, rate) {
+    const total = frames.reduce((n, f) => n + f.length, 0);
+    const ratio = rate / 16000;
+    const outLen = Math.floor(total / ratio);
+    const pcm = new Int16Array(outLen);
+    const flat = new Float32Array(total);
+    let off = 0;
+    for (const f of frames) { flat.set(f, off); off += f.length; }
+    for (let i = 0; i < outLen; i++) {
+      const start = Math.floor(i * ratio), end = Math.min(total, Math.floor((i + 1) * ratio));
+      let acc = 0;
+      for (let j = start; j < end; j++) acc += flat[j];
+      const v = Math.max(-1, Math.min(1, acc / Math.max(1, end - start)));
+      pcm[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
+    }
+    const buf = new ArrayBuffer(44 + pcm.length * 2);
+    const dv = new DataView(buf);
+    const w = (o, str) => { for (let i = 0; i < str.length; i++) dv.setUint8(o + i, str.charCodeAt(i)); };
+    w(0, "RIFF"); dv.setUint32(4, 36 + pcm.length * 2, true); w(8, "WAVE"); w(12, "fmt ");
+    dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+    dv.setUint32(24, 16000, true); dv.setUint32(28, 32000, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
+    w(36, "data"); dv.setUint32(40, pcm.length * 2, true);
+    new Int16Array(buf, 44).set(pcm);
+    return new Blob([buf], { type: "audio/wav" });
+  }
+
   function pauseHandsFree() {
     handsFree.paused = true;
     if (handsFree.rec) { try { handsFree.rec.abort(); } catch (e) { /* ignore */ } handsFree.rec = null; }
@@ -961,6 +1098,7 @@
     if (handsFree.active) setTimeout(runHandsFree, 250);
   }
   function stopHandsFree() {
+    stopHandsFreeWhisper();
     handsFree.active = false;
     store.set("handsfree", false);
     $("#handsfree").checked = false;
@@ -1395,6 +1533,7 @@
 
     // ---- actions
     const dry = el("input", { type: "checkbox", checked: s.dry_run_actions });
+    const asApp = el("input", { type: "checkbox", checked: s.open_as_app });
     const searchEngine = el("input", { value: s.search_engine });
     const aliasBox = el("div", { class: "list" });
     const addAlias = (k = "", v = "") => {
@@ -1419,6 +1558,7 @@
         custom_base_url: cuUrl.value.trim(), custom_model: cuModel.value.trim(), custom_api_key: cuKey.value,
         assistant_name: name.value, wake_word: wake.value, stt_engine: stt.value, voice_name: voice.value,
         voice_rate: Number(rate.value), speak_replies: speakReplies.checked, dry_run_actions: dry.checked,
+        open_as_app: asApp.checked,
         search_engine: searchEngine.value.trim(), app_aliases: aliases, onboarded: true,
       };
     };
@@ -1439,7 +1579,12 @@
       el("div", { class: "row" },
         el("button", { class: "btn small", type: "button", text: "Download full backup", onclick: () => download("/api/backup", "Creating backup...") }),
         el("button", { class: "btn small", type: "button", text: "Restore from backup", onclick: restoreBackup })),
-      el("div", { class: "muted", text: "Backups never include your API keys." }));
+      el("div", { class: "muted", text: "Backups never include your API keys." }),
+      el("label", { class: "field inline" }, el("span", {}, "Open as its own app window",
+        el("span", { class: "help", style: "display:block", text: "Uses Chrome, Edge or Chromium app mode when one is installed." })), asApp),
+      state.health && state.health.can_quit ? el("div", { class: "row" },
+        el("button", { class: "btn small danger", type: "button", text: "Quit Ember", onclick: quitEmber }),
+        el("span", { class: "muted", text: "Stops the background server. Start it again from your app menu." })) : null);
 
     body.replaceChildren(
       el("div", { class: "section" }, el("h3", { text: "Brain" }),
@@ -1477,6 +1622,15 @@
     } catch (e) {
       box.replaceChildren(el("h3", { text: "System check" }), el("div", { class: "bad-text", text: e.message }), run);
     }
+  }
+
+  async function quitEmber() {
+    if (!window.confirm("Quit Ember? Your conversations are saved.")) return;
+    stopHandsFree();
+    try { await api("/api/shutdown", { method: "POST" }); } catch (e) { /* it is going away */ }
+    closePanel();
+    toast("Ember has stopped. Start it again from your app menu or with the ember command.", { timeout: 12000 });
+    setTimeout(() => setOffline(true), 800);
   }
 
   async function restoreBackup() {
@@ -1582,7 +1736,7 @@
     orb = window.EmberOrb ? new window.EmberOrb($("#orb")) : null;
     applySettings();  // cached settings first, so the UI is ready instantly
     wire();
-    if (!SR && !(navigator.mediaDevices && window.MediaRecorder)) {
+    if (!SR && !(navigator.mediaDevices && window.AudioContext)) {
       $("#mic-btn").disabled = true;
       $("#mic-btn").title = "No speech engine in this browser. Use Chrome or Edge.";
     }
@@ -1593,7 +1747,7 @@
     await loadConversations();
     if (state.currentId) await openConversation(state.currentId);
     else restoreDraft();
-    if (store.get("handsfree", false) && SR) { $("#handsfree").checked = true; startHandsFree(); }
+    if (store.get("handsfree", false) && (SR || useWhisper())) { $("#handsfree").checked = true; startHandsFree(); }
     const panel = store.get("panel", null);
     if (panel) openPanel(panel);
     setInterval(() => { if (!state.busy) refreshHealth(); }, 15000);

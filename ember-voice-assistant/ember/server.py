@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import sys
 import tempfile
 import uuid
 from pathlib import Path
@@ -88,7 +89,7 @@ def validate_settings(changes: dict, current: dict) -> dict:
                                                       for k, v in value.items()):
                 raise HTTPException(400, "App shortcuts must be name to path pairs.")
             value = {k.strip().lower(): v.strip() for k, v in value.items() if k.strip() and v.strip()}
-        elif key in ("speak_replies", "dry_run_actions", "onboarded"):
+        elif key in ("speak_replies", "dry_run_actions", "onboarded", "open_as_app"):
             value = bool(value)
         out[key] = value
     return out
@@ -134,7 +135,8 @@ def create_app(db: Database | None = None, assistant: Assistant | None = None,
         return {"ok": True, "version": config.VERSION, "name": settings.get("assistant_name"),
                 "model_ready": bool(usable), "provider": usable[0].name if usable else "none",
                 "model": usable[0].model if usable else "",
-                "data_dir": str(config.data_dir()), "stt": stt.status()}
+                "data_dir": str(config.data_dir()), "stt": stt.status(), "platform": sys.platform,
+                "can_quit": getattr(app.state, "server", None) is not None}
 
     @app.get("/api/doctor")
     def run_doctor(probe: bool = True):
@@ -205,12 +207,16 @@ def create_app(db: Database | None = None, assistant: Assistant | None = None,
         if not stt.available():
             raise HTTPException(501, "Offline speech isn't installed. Run: pip install -r requirements-voice.txt")
         data = await _read_upload(audio, 25)
-        suffix = Path(audio.filename or "clip.webm").suffix or ".webm"
+        suffix = Path(audio.filename or "clip.wav").suffix or ".wav"
         with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
             tmp.write(data)
             tmp_path = Path(tmp.name)
         try:
-            text = stt.transcribe(tmp_path, db.get_settings().get("whisper_model", "base.en"))
+            s = db.get_settings()
+            ww = (s.get("wake_word") or s.get("assistant_name") or "Ember").strip().title()
+            # A sample sentence in the expected style helps Whisper hear the wake word and app names.
+            text = stt.transcribe(tmp_path, s.get("whisper_model", "base.en"),
+                                  hint=f"{ww}, open Spotify. {ww}, what's on my calendar today?")
         except stt.STTUnavailable as exc:
             raise HTTPException(501, str(exc)) from None
         except Exception as exc:
@@ -417,6 +423,14 @@ def create_app(db: Database | None = None, assistant: Assistant | None = None,
         return FileResponse(path, filename=path.name,
                             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
+    @app.post("/api/shutdown")
+    def shutdown():
+        server = getattr(app.state, "server", None)
+        if server is None:
+            raise HTTPException(409, "Ember isn't running as a server here.")
+        server.should_exit = True
+        return {"stopping": True}
+
     # ---------------------------------------------------------------- backup
     @app.get("/api/backup")
     def backup():
@@ -448,21 +462,52 @@ def create_app(db: Database | None = None, assistant: Assistant | None = None,
     return app
 
 
+def _setup_logging() -> None:
+    """With no console (desktop shortcut, pythonw, systemd), write output to ember.log."""
+    import logging
+    import sys
+    if sys.stdout is None or sys.stderr is None or not sys.stdout.isatty():
+        log = open(config.log_path(), "a", encoding="utf-8", buffering=1)  # noqa: SIM115
+        if sys.stdout is None or not sys.stdout.isatty():
+            sys.stdout = log
+        if sys.stderr is None or not sys.stderr.isatty():
+            sys.stderr = log
+    logging.basicConfig(level=logging.WARNING, stream=sys.stderr,
+                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+
+
+def open_ui(port: int) -> None:
+    from .platform_apps import open_app_window
+    import webbrowser
+    url = f"http://{config.HOST}:{port}"
+    try:
+        as_app = Database().get_settings().get("open_as_app", True)
+    except Exception:
+        as_app = True
+    if as_app:
+        how = open_app_window(url)
+        print(f"  Opened Ember ({how}).")
+    else:
+        webbrowser.open(url)
+
+
 def run(port: int = config.DEFAULT_PORT, open_browser: bool = True) -> None:
     import threading
-    import webbrowser
 
     import uvicorn
 
+    _setup_logging()
     if not doctor.port_free(port):
-        url = f"http://{config.HOST}:{port}"
-        print(f"Ember already seems to be running at {url}. Opening it.")
+        print(f"Ember is already running at http://{config.HOST}:{port}.")
         if open_browser:
-            webbrowser.open(url)
+            open_ui(port)
         return
     app = create_app()
     url = f"http://{config.HOST}:{port}"
     print(f"\n  Ember is running at {url}  (local only, press Ctrl+C to stop)\n  Data: {config.data_dir()}\n")
+    server = uvicorn.Server(uvicorn.Config(app, host=config.HOST, port=port, log_level="warning",
+                                           log_config=None))
+    app.state.server = server
     if open_browser:
-        threading.Timer(1.2, lambda: webbrowser.open(url)).start()
-    uvicorn.run(app, host=config.HOST, port=port, log_level="warning")
+        threading.Timer(1.2, lambda: open_ui(port)).start()
+    server.run()

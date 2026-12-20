@@ -17,11 +17,12 @@ class Intent:
 
 
 _POLITE = r"(?:please\s+|can you\s+|could you\s+|would you\s+|hey\s+\w+[,\s]+)*"
+_SUFFIX = r"(?:[\s,]+(?:please|for me|now|right now|thanks|thank you))*"
 _PATTERNS: list[tuple[re.Pattern, str, callable]] = []
 
 
 def _p(pattern: str, tool: str, build=lambda m: {}):
-    _PATTERNS.append((re.compile(r"^\s*" + _POLITE + pattern + r"\s*[.!?]*\s*$", re.I), tool, build))
+    _PATTERNS.append((re.compile(r"^\s*" + _POLITE + pattern + _SUFFIX + r"\s*[.!?]*\s*$", re.I), tool, build))
 
 
 # Web first, so "open youtube.com" is a URL rather than an app.
@@ -30,8 +31,8 @@ _p(r"(?:open|go to|visit|launch)\s+(?P<url>https?://\S+|[\w\-]+(?:\.[\w\-]+)*\.(
 _SHEET = r"(?:my\s+)?(?:spreadsheet|excel file|workbook|file|sheet)?\s*(?P<path>[\"']?.+?\.xls[xm][\"']?)"
 _p(r"(?:check|scan|inspect|look at|what'?s wrong with)\s+" + _SHEET, "spreadsheet_check", lambda m: {"path": m["path"].strip("\"'")})
 _p(r"(?:fix|repair|clean up)\s+" + _SHEET, "spreadsheet_fix", lambda m: {"path": m["path"].strip("\"'")})
-_p(r"(?:search|google|look up|search the web)\s+(?:for\s+)?(?P<q>.+)", "web_search", lambda m: {"query": m["q"]})
-_p(r"(?:open|launch|start|run)\s+(?:up\s+)?(?P<app>[\w .+\-]{2,60}?)(?:\s+for me)?", "open_app",
+_p(r"(?:search|google|look up|search the web)\s+(?:for\s+)?(?P<q>.+?)", "web_search", lambda m: {"query": m["q"]})
+_p(r"(?:open|launch|start|run)\s+(?:up\s+)?(?P<app>[\w .+\-]{2,60}?)", "open_app",
    lambda m: {"name": m["app"]})
 _p(r"what(?:'s| is) the (?:time|date)(?: (?:now|today))?|what time is it|what day is it(?: today)?|"
    r"what(?:'s| is) today(?:'s date)?", "get_time")

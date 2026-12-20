@@ -41,7 +41,38 @@ def _get_model(name: str):
     return _model
 
 
-def transcribe(path: Path, model_name: str = "base.en") -> str:
+def load_wav(path: Path):
+    """Read a PCM WAV file as 16 kHz mono float32 without needing ffmpeg or PyAV."""
+    import wave
+
+    import numpy as np
+
+    with wave.open(str(path), "rb") as w:
+        rate, channels, width = w.getframerate(), w.getnchannels(), w.getsampwidth()
+        raw = w.readframes(w.getnframes())
+    if width == 2:
+        audio = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
+    elif width == 4:
+        audio = np.frombuffer(raw, dtype="<i4").astype(np.float32) / 2147483648.0
+    elif width == 1:
+        audio = (np.frombuffer(raw, dtype=np.uint8).astype(np.float32) - 128.0) / 128.0
+    else:
+        raise ValueError(f"Unsupported WAV sample width: {width}")
+    if channels > 1:
+        audio = audio.reshape(-1, channels).mean(axis=1)
+    if rate != 16000 and len(audio):
+        n = int(len(audio) * 16000 / rate)
+        audio = np.interp(np.linspace(0, len(audio) - 1, n), np.arange(len(audio)), audio).astype(np.float32)
+    return audio
+
+
+def transcribe(path: Path, model_name: str = "base.en", hint: str = "") -> str:
+    """hint (e.g. the wake word) nudges Whisper toward spelling it correctly."""
     model = _get_model(model_name)
-    segments, _info = model.transcribe(str(path), vad_filter=True, beam_size=1)
+    try:
+        audio = load_wav(path)  # the web app always sends WAV
+    except Exception:
+        audio = str(path)  # anything else: let faster-whisper decode it
+    segments, _info = model.transcribe(audio, vad_filter=True, beam_size=1,
+                                       initial_prompt=hint or None)
     return " ".join(s.text.strip() for s in segments).strip()

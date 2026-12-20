@@ -38,9 +38,16 @@ def run_checks(db: Database, probe_network: bool = True) -> list[dict]:
         checks.append(_check(label, "ok" if present else "warn", "Ready" if present else "Not installed",
                              "" if present else fix))
 
-    checks.append(_check("Offline speech (Whisper)", "ok" if stt.available() else "info",
-                         "Installed" if stt.available() else "Optional, browser speech is used instead",
-                         "" if stt.available() else "pip install -r requirements-voice.txt"))
+    linux = sys.platform.startswith("linux")
+    if stt.available():
+        checks.append(_check("Offline speech (Whisper)", "ok", "Installed"))
+    else:
+        checks.append(_check(
+            "Offline speech (Whisper)", "warn" if linux else "info",
+            "Recommended on Linux: most Linux browsers have no built-in speech" if linux
+            else "Optional, Edge/Chrome speech is used instead",
+            "Re-run the installer with --voice (./install.sh --voice)" if linux
+            else "Re-run Install Ember.cmd and choose offline speech"))
 
     settings = db.get_settings()
     primary = settings.get("provider", "none")

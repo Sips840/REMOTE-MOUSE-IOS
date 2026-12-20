@@ -6,6 +6,9 @@ from ember.router import route, strip_wake_word
 @pytest.mark.parametrize("text,tool,args", [
     ("Open Spotify", "open_app", {"name": "Spotify"}),
     ("please open excel.", "open_app", {"name": "excel"}),
+    ("open Spotify please.", "open_app", {"name": "Spotify"}),
+    ("open chrome for me, thanks", "open_app", {"name": "chrome"}),
+    ("search for jazz playlists please", "web_search", {"query": "jazz playlists"}),
     ("hey ember, launch calculator", "open_app", {"name": "calculator"}),
     ("open youtube.com", "open_url", {"url": "youtube.com"}),
     ("search for cheap flights to Durban", "web_search", {"query": "cheap flights to Durban"}),

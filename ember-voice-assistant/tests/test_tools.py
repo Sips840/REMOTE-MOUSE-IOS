@@ -1,3 +1,4 @@
+import sys
 from datetime import date, timedelta
 
 import pytest
@@ -99,3 +100,25 @@ def test_spreadsheet_check_and_fix(tmp_path, toolbox):
 def test_spreadsheet_path_validation(toolbox, tmp_path):
     assert not toolbox.run("spreadsheet_check", {"path": str(tmp_path / "missing.xlsx")}).ok
     assert not toolbox.run("spreadsheet_check", {"path": "/etc/passwd"}).ok
+
+
+def _desktop(folder, file_id, name, exec_line="true", extra=""):
+    (folder / f"{file_id}.desktop").write_text(
+        f"[Desktop Entry]\nType=Application\nName={name}\nExec={exec_line}\n{extra}"
+        f"[Desktop Action new]\nName=Something else\nExec=other\n")
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux app menu")
+def test_linux_app_menu_lookup(isolated_home, toolbox, launched):
+    apps = isolated_home / "applications"
+    _desktop(apps, "com.spotify.Client", "Spotify", "flatpak run com.spotify.Client")
+    _desktop(apps, "libreoffice-startcenter", "LibreOffice")
+    _desktop(apps, "libreoffice-calc", "LibreOffice Calc", "libreoffice --calc %U")
+    _desktop(apps, "hidden-tool", "Secret", extra="NoDisplay=true\n")
+    r = toolbox.run("open_app", {"name": "spotify"})
+    assert r.ok and launched[-1] == ("desktop", "com.spotify.Client") and r.summary == "Opening Spotify."
+    r = toolbox.run("open_app", {"name": "Excel"})
+    assert r.ok and launched[-1] == ("desktop", "libreoffice-calc")
+    from ember import platform_apps
+    assert platform_apps.find_desktop_entry("secret") is None
+    assert platform_apps.FIELD_CODES.sub("", "libreoffice --calc %U") == "libreoffice --calc"
