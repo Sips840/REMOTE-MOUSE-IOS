@@ -106,10 +106,18 @@ class Assistant:
                 errors.append(exc)
                 if not exc.retryable:
                     break
-        err = errors[-1]
-        yield from self._reply(cid, f"Sorry, I couldn't get an answer. {err}", source="error",
-                               payload={"hint": err.hint, "action": "retry"})
-        yield {"type": "error", "error": str(err), "hint": err.hint}
+        # Report the main model's problem first: that's the one to fix. A backup that
+        # also failed is mentioned after it, so its error never hides the real cause.
+        main_err, main_provider = errors[0], providers[0]
+        text = f"Sorry, I couldn't get an answer. {main_provider.label.split(' (')[0]}: {main_err}"
+        hint = main_err.hint
+        if len(errors) > 1:
+            backup = providers[len(errors) - 1]
+            text += f" The backup ({backup.label.split(' (')[0]}) didn't work either: {errors[-1]}"
+            if errors[-1].hint:
+                hint = f"{hint} Backup: {errors[-1].hint}".strip()
+        yield from self._reply(cid, text, source="error", payload={"hint": hint, "action": "retry"})
+        yield {"type": "error", "error": f"{main_provider.label.split(' (')[0]}: {main_err}", "hint": hint}
 
     # -------------------------------------------------------------- helpers
     _last_tool_result = None

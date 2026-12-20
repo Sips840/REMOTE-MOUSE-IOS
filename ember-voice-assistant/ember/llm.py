@@ -57,6 +57,11 @@ log = logging.getLogger("ember.llm")
 _reach_cache: dict[str, tuple[float, bool]] = {}
 
 
+def _is_local(url: str) -> bool:
+    from urllib.parse import urlparse
+    return (urlparse(url).hostname or "") in ("127.0.0.1", "localhost", "::1", "0.0.0.0")
+
+
 def reachable(provider: Provider, timeout: float = 0.8) -> bool:
     """Quick check that a local server (Ollama, LM Studio) is up. Cached for 10 s."""
     if provider.name == "nvidia":
@@ -66,7 +71,10 @@ def reachable(provider: Provider, timeout: float = 0.8) -> bool:
     if hit and now - hit[0] < 10:
         return hit[1]
     try:
-        ok = httpx.get(provider.base_url.rstrip("/") + "/models", timeout=timeout).status_code < 500
+        # Local servers are reached directly: a system proxy must not answer on their behalf.
+        r = httpx.get(provider.base_url.rstrip("/") + "/models", timeout=timeout,
+                      trust_env=not _is_local(provider.base_url))
+        ok = r.status_code < 500 and r.status_code not in (407, 502, 503, 504)
     except httpx.HTTPError:
         ok = False
     _reach_cache[provider.base_url] = (now, ok)
@@ -103,7 +111,8 @@ class ChatClient:
         if provider.api_key:
             headers["Authorization"] = f"Bearer {provider.api_key}"
         self.http = httpx.Client(base_url=provider.base_url.rstrip("/"), headers=headers,
-                                 timeout=httpx.Timeout(timeout, connect=6.0), transport=transport)
+                                 timeout=httpx.Timeout(timeout, connect=6.0), transport=transport,
+                                 trust_env=not _is_local(provider.base_url))
 
     def close(self) -> None:
         self.http.close()

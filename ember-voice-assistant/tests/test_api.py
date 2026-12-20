@@ -229,3 +229,28 @@ def test_load_wav_resamples_to_16k(tmp_path):
         w.writeframes(np.repeat(samples, 2).tobytes())
     audio = load_wav(path)
     assert audio.dtype == np.float32 and len(audio) == 16000 and abs(audio).max() <= 1.0
+
+
+def test_main_model_error_is_reported_before_backup_error(app_env):
+    client, db, script, *_ = app_env
+    db.update_settings({"provider": "nvidia", "nvidia_api_key": "k", "fallback_provider": "ollama"})
+    script += [429, 500]  # NVIDIA rate-limited, then the backup fails too
+    events = chat(client, "tell me something interesting")
+    saved = [e for e in events if e["type"] == "message"][-1]["message"]
+    assert saved["content"].index("NVIDIA") < saved["content"].index("Ollama")
+    assert "Rate limit" in saved["content"] and "backup" in saved["content"]
+    assert events[-1]["error"].startswith("NVIDIA: Rate limit")
+
+
+def test_local_servers_skip_system_proxy(monkeypatch):
+    from ember import llm
+    seen = {}
+
+    def fake_get(url, timeout, trust_env):
+        seen["trust_env"] = trust_env
+        raise httpx.ConnectError("refused")
+
+    monkeypatch.setattr(llm.httpx, "get", fake_get)
+    llm._reach_cache.clear()
+    assert llm.reachable(llm.Provider("ollama", "http://127.0.0.1:11434/v1", "qwen3:4b")) is False
+    assert seen["trust_env"] is False
