@@ -1,0 +1,338 @@
+// Everything between the glass and the person.
+{
+const T = globalThis.T, { S, store, audio, exporter: E } = T, $ = i => document.getElementById(i);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const cap = T.cap, num = n => Math.round(n).toLocaleString('en');
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const ico = d => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+const I = { pause: ico('<path d="M8 5v14M16 5v14" stroke-width="3"/>'), play: ico('<path d="M8 5l11 7-11 7z" fill="currentColor"/>'), book: ico('<path d="M12 6c-2-2-5-2-8-2v14c3 0 6 0 8 2 2-2 5-2 8-2V4c-3 0-6 0-8 2zM12 6v14"/>'), x: ico('<path d="M6 6l12 12M18 6L6 18"/>') };
+const TOOLS = [['look', 'Look', '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'], ['rain', 'Rain', '<path d="M7 14a4 4 0 010-8 5.500 5.500 0 0110 1 3.500 3.500 0 010 7zM8 17l-1 3M12.500 17l-1 3M17 17l-1 3"/>'], ['life', 'Life', '<path d="M12 21v-9M12 14C6 14 4 10 4 5c5 0 8 3 8 9zM12 12c0-4 3-7 8-7 0 5-3 8-8 8"/>'],
+  ['fire', 'Fire', '<path d="M12 3c1 4 6 6 6 11a6 6 0 01-12 0c0-3 2-4 2-7 2 1 3 2 3 4 1-2 1-5 1-8z"/>'], ['land', 'Land', '<path d="M2 20l7-13 4 7 2-3 7 9z"/>'], ['sea', 'Sea', '<path d="M2 8c3-3 5 3 10 0s7 0 10 0M2 13c3-3 5 3 10 0s7 0 10 0M2 18c3-3 5 3 10 0s7 0 10 0"/>'], ['mark', 'Sign', '<path d="M4 20c0-6 5-3 5-8s-4-4-4-1 6 5 9 2 1-8 5-9"/>']];
+const KINDS = { all: 'Everything', law: 'Laws', miracle: 'Miracles', wrath: 'Disasters', prayer: 'Prayers', silence: 'Silences', faith: 'Faith', schism: 'Schisms', war: 'Wars', age: 'Ages', find: 'Discoveries', life: 'Daily life', birth: 'Beginnings', death: 'Endings' };
+
+let G, P, W = null, meta = null, tool = 'look', speed = 1, paused = false, running = false, acc = 0, last = 0, sheet = null, undoData = null, undoT = 0, fps = 60, saving = null, dirtySave = false, simN = 0, hiddenAt = 0, busy = false, cinema = false;
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
+/* ---------- small feedback ---------- */
+function toast(text, act, fn, ms = 4200) {
+  const d = document.createElement('div'); d.append(text); let done = false;
+  if (act) { const b = document.createElement('button'); b.textContent = act; b.onclick = () => { done = true; d.remove(); fn(); }; d.append(b); }
+  $('toasts').append(d); while ($('toasts').children.length > 3) $('toasts').firstChild.remove();
+  return new Promise(r => setTimeout(() => { d.remove(); r(done); }, act ? Math.max(ms, 6500) : ms));
+}
+const fail = (what, e) => { console.error(e); toast(`${what} ${e?.message && /^[A-Z].*\.$/.test(e.message) ? e.message : 'Please try again.'}`); };
+function progress(k, text) { $('load').hidden = $('loadText').hidden = false; $('load').firstElementChild.style.width = Math.round(k * 100) + '%'; $('loadText').textContent = text; }
+const breath = () => new Promise(r => setTimeout(r, 0));
+
+/* ---------- saving ---------- */
+async function save(loud) {
+  if (!W || !meta || busy) return;
+  if (saving) { dirtySave = true; return saving; }
+  const m = { ...meta, name: W.name, year: Math.floor(W.year), pop: Math.round(S.pop(W)), updated: Date.now(), finds: W.finds.length };
+  saving = store.put(m, S.pack(W)).then(() => { if (meta?.id === m.id) meta = m; store.pref('last', m.id); if (loud) toast('World saved.'); }, e => { fail('This world could not be saved. Keep a backup file from the worlds list.', e); }).finally(() => { saving = null; if (dirtySave) { dirtySave = false; save(); } });
+  return saving;
+}
+setInterval(() => running && !paused && save(), 5000);
+
+/* ---------- opening a world ---------- */
+async function create(name, seed) {
+  busy = true; progress(.15, 'Folding mountains'); await breath();
+  const w = S.create(G, seed ?? Math.floor(Math.random() * 4294967295), name || undefined);
+  progress(.7, 'Lighting three small fires'); await breath();
+  meta = { id: uid(), created: Date.now() }; adopt(w); busy = false; await save();
+}
+async function openWorld(id) {
+  progress(.2, 'Finding the world'); const list = await store.list(), m = list.find(x => x.id === id), text = await store.get(id);
+  if (!text) throw Error('That world is missing.');
+  await breath(); const w = S.unpack(text, G); meta = m; adopt(w); progress(1, 'Awake');
+}
+function adopt(w) { W = w; W.fresh.length = 0; P.setWorld(W); undoData = null; $('undo').hidden = true; crack(W.ending === 2); hud(); }
+
+// Live through the time that passed while nobody was looking.
+async function catchUp(ms) {
+  const years = S.yearsFor(ms); W.away++; W.longestAway = Math.max(W.longestAway, ms);
+  if (years < 2 || W.ending === 1) return;
+  const from = Math.floor(W.year), mark = W.next; busy = true; W.offline = true;
+  $('introText').textContent = `You were gone ${ms > 5400000 ? Math.round(ms / 3600000) + ' hours' : Math.round(ms / 60000) + ' minutes'}. It was longer for them.`; $('begin').hidden = $('other').hidden = true; $('intro').hidden = false;
+  for (let i = 0; i < years * 4; i++) { S.step(W); if (i % 24 === 0) { progress(i / years / 4, `Year ${Math.floor(W.year)}`); await breath(); } }
+  W.offline = false; W.fresh.length = 0; W.dirtyV = (W.dirtyV | 0) + 1; busy = false; progress(1, `Year ${Math.floor(W.year)}`); save();
+  return { from, years, ev: W.log.filter(e => e.i >= mark) };
+}
+function gone(r) {
+  const rank = { schism: 6, death: 5, age: 5, war: 4, silence: 3, law: 3, faith: 2, birth: 1 }, top = r.ev.filter(e => rank[e.t]).sort((a, b) => rank[b.t] - rank[a.t]).slice(0, 6).sort((a, b) => a.i - b.i);
+  open('While you were gone', `<p style="margin-top:0">${r.years} years passed. ${num(S.pop(W))} people are alive, and few of them were when you left.</p>${top.map(evRow).join('') || '<p class="empty">They ploughed, they ate, they looked up now and then. Nothing was written down.</p>'}<div class="row"><button class="btn main" data-do="close">Look at them</button><button class="btn" data-do="book">Read all of it</button></div>`, '', true);
+}
+
+/* ---------- the hud ---------- */
+function hud() { if (!W) return; const p = Math.max(...W.peoples.filter(p => S.alive(W, p)).map(p => p.tech), 0); $('wName').textContent = W.name; $('wYear').textContent = `Year ${Math.floor(W.year)}, ${S.AGES[Math.min(8, Math.floor(p))]}`; }
+function say(html) { $('ticker').innerHTML = `<span>${html}</span>`; }
+const HINTS = ['Drag to turn the world. Pinch to come closer.', 'Choose Rain, then hold your thumb on the land.', 'Tap a village to meet them. You can whisper to them too.'];
+function hint() { const h = W.hint | 0; if (h < HINTS.length) { say(HINTS[h]); } }
+const flow = { t: 0, q: [] };
+const WEIGHT = { find: 9, schism: 7, wrath: 7, age: 6, law: 6, war: 6, death: 6, miracle: 5, faith: 5, silence: 4, prayer: 4, birth: 3, life: 1 };
+function news(dt) {
+  if (W.fresh.length) { for (const e of W.fresh) { if (e.t === 'find') banner(e); else flow.q.push(e); } W.fresh.length = 0; flow.q.sort((a, b) => (WEIGHT[b.t] - WEIGHT[a.t]) || a.i - b.i); flow.q.length = Math.min(flow.q.length, 4); }
+  flow.t -= dt; if (flow.t > 0 || !flow.q.length) return;
+  const e = flow.q.shift(); say(`<i>${e.y}.</i>&nbsp;`.replace('&nbsp;', ' ') + esc(e.x)); $('ticker').dataset.c = e.c; flow.t = Math.min(6.5, 2 + e.x.length / 34); audio.event(e.t);
+}
+let findT = 0;
+function banner(e) { $('find').firstElementChild.textContent = e.title || 'A discovery'; $('find').lastElementChild.textContent = e.x; $('find').hidden = false; $('find').dataset.c = e.c; clearTimeout(findT); findT = setTimeout(() => $('find').hidden = true, 6000 + e.x.length * 42); audio.event('find'); save(); }
+$('find').onclick = () => { $('find').hidden = true; clearTimeout(findT); };
+
+/* names and prayers that float over the globe */
+const pinEls = new Map();
+function pins() {
+  const want = []; if (!cinema) for (const v of W.villages) { if (v.dead) continue; const need = v.need; if (!need && P.zoom < 1.9) continue; const s = P.screen(v.cell, need ? 1.11 : 1.05); if (s.vis < (need ? .3 : .55)) continue; want.push([v, s, need]); }
+  want.sort((a, b) => !!b[2] - !!a[2] || b[1].vis - a[1].vis); const seen = new Set(), used = [], H = innerHeight;
+  for (const [v, s, need] of want) {
+    if (seen.size > 9) break; if (s.y < (s.x < 230 ? 150 : 90) || s.y > H - 170 || s.x < 10 || s.x > innerWidth - 20) continue;
+    if (used.some(([x, y]) => Math.abs(x - s.x) < 110 && Math.abs(y - s.y) < 30)) continue; used.push([s.x, s.y]); seen.add(v.id);
+    let b = pinEls.get(v.id); if (!b) { b = document.createElement('button'); b.onclick = () => village(v.id); $('pins').append(b); pinEls.set(v.id, b); }
+    const t = need ? `${v.name} asks for ${S.NEEDS[need].ask}` : v.name; if (b.textContent !== t) { b.textContent = t; b.className = need ? '' : 'name'; b._w = 0; }
+    b._w = b._w || b.offsetWidth; b.style.transform = `translate(${Math.round(Math.min(innerWidth - b._w - 8, Math.max(8, need ? s.x : s.x - b._w / 2)))}px,${Math.round(s.y - 34)}px)`;
+  }
+  for (const [id, b] of pinEls) if (!seen.has(id)) { b.remove(); pinEls.delete(id); }
+  const pr = W.villages.filter(v => !v.dead && v.need), off = pr.filter(v => !seen.has(v.id)), q = $('praying'); q.hidden = !off.length || !$('find').hidden || cinema; if (off.length) { const t = off.length === 1 ? `${off[0].name} is praying` : `${off.length} towns are praying`; if (q.textContent !== t) q.textContent = t; q.dataset.id = off[0].id; }
+}
+$('praying').onclick = () => { const v = W.villages.find(v => v.id === +$('praying').dataset.id); if (v) P.look(v.cell, Math.max(1.5, P.zoom)); };
+
+/* ---------- hands ---------- */
+const ptr = new Map(); let act = null, pinch = null, tap = null;
+const cv = $('globe');
+function down(e) {
+  if (!running || busy || cinema) return; audio.start(); try { cv.setPointerCapture(e.pointerId); } catch { /* synthetic pointers cannot be captured */ } ptr.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (ptr.size === 1) {
+    const c = P.pick(e.clientX, e.clientY); tap = { x: e.clientX, y: e.clientY, t: performance.now(), c };
+    if (tool !== 'look' && c >= 0) act = { kind: tool, c, cells: new Set(), pts: [], t0: performance.now(), n: 0, next: performance.now() + 110, side: e.clientX / innerWidth, begun: false };
+    else P.held = true;
+  } else { if (act && !act.begun) act = null; else if (act) finish(); tap = null; P.held = true; pinch = null; }
+}
+function move(e) {
+  const p = ptr.get(e.pointerId); if (!p) return; const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+  if (tap && Math.hypot(p.x - tap.x, p.y - tap.y) > 9) tap = null;
+  if (ptr.size >= 2) { const [a, b] = [...ptr.values()], d = Math.hypot(a.x - b.x, a.y - b.y); if (pinch) P.zoom = P.zoom * d / pinch; pinch = d; P.drag(dx / 2, dy / 2); hinted(0); return; }
+  if (act) { const c = P.pick(p.x, p.y, act.c); if (c >= 0) { if (act.kind === 'mark') { act.pts.push([p.x, p.y]); stroke(act.c, c); } act.c = c; } return; }
+  P.drag(dx, dy); hinted(0);
+}
+function upp(e) {
+  if (!ptr.delete(e.pointerId)) return; pinch = null;
+  if (act && !ptr.size) { if (!act.begun) begin(); while (act.n < 4) brush(); finish(); }
+  else if (tap && tool === 'look' && performance.now() - tap.t < 400 && tap.c >= 0) { const v = S.live(W).map(v => [G.dot2(v.cell, tap.c), v]).sort((a, b) => b[0] - a[0])[0]; if (v && Math.acos(Math.min(1, v[0])) < .1) village(v[1].id); }
+  if (!ptr.size) P.held = false; tap = null;
+}
+cv.addEventListener('pointerdown', down); cv.addEventListener('pointermove', move); cv.addEventListener('pointerup', upp);
+cv.addEventListener('pointercancel', e => { ptr.delete(e.pointerId); if (act) { act.begun ? finish() : act = null; } if (!ptr.size) P.held = false; pinch = tap = null; });
+cv.addEventListener('wheel', e => { e.preventDefault(); if (running) P.zoom *= Math.exp(-e.deltaY * .0016); }, { passive: false });
+for (const t of ['gesturestart', 'gesturechange', 'dblclick', 'contextmenu']) document.addEventListener(t, e => { if (!e.target.closest?.('#sheetBody')) e.preventDefault(); }, { passive: false });
+function hinted(n) { if ((W.hint | 0) === n) { W.hint = n + 1; setTimeout(() => W && running && hint(), 900); } }
+
+function begin() { act.begun = true; act.snap = { text: S.pack(W, true), log: W.log.slice(), kind: act.kind }; if (act.kind === 'mark') act.pts.push([tap?.x ?? 0, tap?.y ?? 0]); }
+function brush() { act.n++; act.cells.add(act.c); S.brush(W, act.kind, act.c, act.kind === 'fire' ? 1 : 1.1); P.fx(act.kind, act.c); audio.act(act.kind); if (W.ending === 0) W.touched = 1; }
+function stroke(a, b) { if (!act.begun) begin(); let c = a, g = 60; while (c !== b && g--) { let m = c, d = G.dot2(c, b); for (const n of G.nb[c]) if (G.dot2(n, b) > d) { d = G.dot2(n, b); m = n; } if (m === c) break; c = m; act.cells.add(c); S.brush(W, 'mark', c); P.fx('mark', c); } act.n++; }
+function hold(now) { if (act && now > act.next && ptr.size === 1) { if (!act.begun) begin(); act.next = now + (act.kind === 'fire' ? 230 : 85); brush(); } }
+function finish() {
+  const a = act; act = null; let glyph = null;
+  if (a.kind === 'mark' && a.pts.length > 4) { const xs = a.pts.map(p => p[0]), ys = a.pts.map(p => p[1]), x0 = Math.min(...xs), y0 = Math.min(...ys), s = Math.max(Math.max(...xs) - x0, Math.max(...ys) - y0, 1), ox = (s - (Math.max(...xs) - x0)) / 2, oy = (s - (Math.max(...ys) - y0)) / 2; if (s > 24) { const k = Math.max(1, a.pts.length / 44); glyph = []; for (let i = 0; i < a.pts.length; i += k) { const q = a.pts[Math.floor(i)]; glyph.push([+((q[0] - x0 + ox) / s).toFixed(3), +((q[1] - y0 + oy) / s).toFixed(3)]); } const q = a.pts[a.pts.length - 1]; glyph.push([+((q[0] - x0 + ox) / s).toFixed(3), +((q[1] - y0 + oy) / s).toFixed(3)]); } }
+  const n = S.gesture(W, { kind: a.kind, cells: [...a.cells], secs: (performance.now() - a.t0) / 1000, hour: new Date().getHours(), side: a.side, glyph });
+  undoData = a.snap; undoT = 11; $('undo').hidden = false; flow.t = 0; hinted(1);
+  if (!n && !W.fresh.length) say(['No one was near enough to see.', 'It happened far from anyone.', 'A goat saw it. The goat will say nothing.'][Math.floor(Math.random() * 3)]);
+  save();
+}
+$('undo').onclick = () => {
+  if (!undoData) return; const u = undoData; undoData = null; $('undo').hidden = true;
+  try { const o = JSON.parse(u.text); o.log = u.log; const keep = W.undos; const w = S.unpack(JSON.stringify(o), G); w.undos = keep; w.hint = W.hint; flow.q.length = 0; W = w; P.setWorld(W); S.dejaVu(W, u.kind); flow.t = 0; hud(); save(); toast('Taken back. Mostly.'); } catch (e) { fail('That could not be undone.', e); }
+};
+
+/* ---------- sheets ---------- */
+let sheetOff = null, lastFocus = null;
+function open(title, html, top = '', short = false, off) { if (sheet === null) { lastFocus = document.activeElement; if (running) save(); } sheet = title; sheetOff = off || null; $('sheetTitle').textContent = title; $('sheetTop').innerHTML = top; $('sheetBody').innerHTML = html; $('sheetBody').scrollTop = 0; $('sheet').className = short ? 'short' : ''; $('sheet').hidden = $('shade').hidden = false; $('close').focus({ preventScroll: true }); }
+function close() { if (sheet === null) return; sheet = null; $('sheet').hidden = $('shade').hidden = true; sheetOff?.(); sheetOff = null; lastFocus?.focus?.({ preventScroll: true }); }
+$('close').innerHTML = I.x; $('close').onclick = $('shade').onclick = close;
+addEventListener('keydown', e => { if (e.key === 'Escape') close(); if (e.key === 'Tab' && sheet !== null) { const f = [...$('sheet').querySelectorAll('button,input,select,summary')].filter(x => x.offsetParent && !x.disabled); if (!f.length) return; if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); } else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); } } });
+{ let y0 = null; const h = $('sheet'); h.addEventListener('touchstart', e => { y0 = e.target.closest('#sheetBody,button,input,select') ? null : e.touches[0].clientY; }, { passive: true }); h.addEventListener('touchend', e => { if (y0 !== null && e.changedTouches[0].clientY - y0 > 60) close(); y0 = null; }, { passive: true }); }
+
+const evRow = e => `<button class="ev ${e.t}" data-c="${e.c}"><time>${e.y}</time><span>${esc(e.x)}</span></button>`;
+function flags(root) { for (const c of root.querySelectorAll('canvas[data-p]')) { const p = S.people(W, +c.dataset.p); c.width = 144; c.height = 104; const x = c.getContext('2d'); x.fillStyle = S.COLOURS[p.c % 8]; x.fillRect(0, 0, 144, 104); T.drawGlyph(x, p.glyph || [[.5, 0], [.5, 1]], 32, 12, 80, ['#f2b705', '#e8eef0', '#e77fa8'].includes(S.COLOURS[p.c % 8]) ? '#3b1838' : '#fff6ea', 11); } }
+const people = p => `<div class="folk"><canvas data-p="${p.id}" role="img" aria-label="Their banner"></canvas><div><h3>${esc(cap(p.name))}</h3><p>${p.seen ? `They speak of ${esc(S.godName(p))}. It is ${S.moodWord(p.mood)}.` : 'They have not noticed the sky.'}</p></div></div>`;
+
+let whisperTo = null;
+function village(id, prefill = '') {
+  const v = W.villages.find(x => x.id === id); if (!v) return; const p = S.people(W, v.p), hist = W.log.filter(e => e.v === id).slice(-40).reverse(), draft = prefill || store.pref('draft') || ''; whisperTo = id;
+  P.look(v.cell, Math.max(1.6, P.zoom)); P.lift = .18;
+  const temple = ['No temple', 'A leaning stone', 'A small shrine', 'A stepped temple', 'A great temple', 'A temple that blocks the sun'][v.temple];
+  open(v.name, `${v.dead ? '<p class="empty">Nobody lives here now.</p>' : `<div class="facts"><div><b>${num(v.pop)}</b>souls</div><div><b>${Math.floor(W.year - v.born)}</b>years old</div></div><p style="margin:0 0 4px">They are ${esc(S.RITES[v.doing][0].replace(/,$/, ''))}. ${temple}.</p>
+    ${v.need ? `<p><b>They are asking for ${S.NEEDS[v.need].ask}.</b> They have waited ${Math.max(1, Math.round(W.year - v.needAt))} year${W.year - v.needAt < 1.5 ? '' : 's'}.</p><div class="row"><button class="btn hot" data-do="answer" data-k="${v.need}">Answer with ${cap(TOOLS.find(t => t[0] === v.need)[1])}</button></div>` : ''}
+    <h4>Whisper to them</h4><div class="row"><input id="whisper" maxlength="90" placeholder="Be kind to strangers" value="${esc(draft)}" aria-label="Your words" autocomplete="off" enterkeyhint="send"><button class="btn main" data-do="whisper">Whisper</button></div><p class="note">Someone will hear you, more or less. It becomes law, and it will not survive the centuries unchanged.</p>`}
+    ${people(p)}<h4>What they remember</h4>${hist.map(evRow).join('') || '<p class="empty">Nothing has happened to them yet.</p>'}`, '', false, () => { P.lift = 0; });
+  flags($('sheetBody'));
+}
+$('sheetBody').addEventListener('input', e => { if (e.target.id === 'whisper') store.pref('draft', e.target.value); });
+$('sheetBody').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'whisper') { e.preventDefault(); $('sheetBody').querySelector('[data-do=whisper]').click(); } if (e.key === 'Enter' && e.target.id === 'newName') { e.preventDefault(); $('sheetBody').querySelector('[data-do=new]').click(); } });
+
+let tab = 'chronicle', q = '', kind = 'all', page = 90;
+function book(t = tab) {
+  tab = t; const tabs = [['chronicle', 'Chronicle'], ['law', 'Laws'], ['people', 'People'], ['finds', 'Sky']];
+  const top = `<div class="tabs" role="tablist">${tabs.map(([k, n]) => `<button role="tab" aria-selected="${k === tab}" data-tab="${k}">${n}</button>`).join('')}</div>${tab === 'chronicle' ? `<div class="row" style="margin-top:0"><input id="q" type="search" placeholder="Search, or a year" value="${esc(q)}" aria-label="Search the chronicle"><select id="kind" aria-label="Kind of event">${Object.entries(KINDS).map(([k, n]) => `<option value="${k}"${k === kind ? ' selected' : ''}>${n}</option>`).join('')}</select></div>` : ''}`;
+  open(`The book of ${W.name}`, '<div id="page"></div>', top); fillBook();
+}
+function fillBook() {
+  const el = $('page'); if (!el) return; const ps = W.peoples.slice().sort((a, b) => S.alive(W, b) - S.alive(W, a)), exp = `<h4>Take the book with you</h4><div class="row">${[['pdf', 'PDF'], ['docx', 'Word'], ['txt', 'Text'], ['csv', 'Spreadsheet']].map(([k, n]) => `<button class="btn" data-ex="${k}">${n}</button>`).join('')}<button class="btn" data-ex="copy">Copy</button><button class="btn" data-ex="png">Picture</button></div>`;
+  if (tab === 'chronicle') {
+    const s = q.trim().toLowerCase(), y = /^\d+$/.test(s) ? +s : -1, names = new Map([...W.peoples, ...W.villages].map(x => [x.id, x.name.toLowerCase()]));
+    const all = W.log.filter(e => (kind === 'all' || e.t === kind) && (!s || (y >= 0 ? Math.abs(e.y - y) <= 10 : (e.x + ' ' + (e.title || '')).toLowerCase().includes(s) || names.get(e.p)?.includes(s) || names.get(e.v)?.includes(s)))).reverse();
+    let c = null, h = ''; for (const e of all.slice(0, page)) { const k = Math.floor(e.y / 100); if (k !== c) { c = k; h += `<div class="century">${k ? `Years ${k * 100} to ${k * 100 + 99}` : 'The first hundred years'}</div>`; } h += evRow(e); }
+    el.innerHTML = (h || `<p class="empty">Nothing in the chronicle matches. ${s ? 'Try a name, a word like goat, or a year.' : 'Give them something to write about.'}</p>`) + (all.length > page ? `<div class="row"><button class="btn" data-do="more">Show older (${all.length - page})</button></div>` : '') + exp;
+  } else if (tab === 'law') {
+    el.innerHTML = ps.filter(p => p.laws.length).map(p => people(p) + p.laws.map(l => `<div class="law"><b>${esc(l.text)}</b><em lang="x-made-up">${esc(l.gloss)}</em><small>${esc(l.why)}</small>${l.spoken ? `<details><summary>What you actually said</summary><p style="margin:0 0 6px">${esc(l.spoken)}</p><ol>${l.revs.map(r => `<li>${esc(r.x)} (year ${r.y})</li>`).join('')}</ol>${S.live(W).some(v => v.p === p.id) ? `<button class="btn" data-do="correct" data-p="${p.id}" data-l="${l.id}">Correct them</button>` : ''}</details>` : ''}</div>`).join('')).join('') || '<p class="empty">No laws yet. They need something to misunderstand first.</p>';
+    if (W.log.length) el.innerHTML += exp;
+  } else if (tab === 'people') {
+    el.innerHTML = `<div class="facts"><div><b>${num(S.pop(W))}</b>alive now</div><div><b>${W.prayersHeard} of ${W.prayersHeard + W.prayersMissed}</b>prayers answered</div><div><b>${num(W.toll.saved)}</b>saved by you</div><div><b>${num(W.toll.fire + W.toll.sea)}</b>lost to you</div></div>` + ps.map(p => { const vs = S.live(W).filter(v => v.p === p.id).sort((a, b) => b.pop - a.pop); return people(p) + `<p style="margin:0 0 6px">${vs.length ? `${num(S.pop(W, p))} people. ${S.AGES[Math.min(8, Math.floor(p.tech))]}.` : 'All gone.'}${p.parent ? ` Split from ${esc(S.people(W, p.parent).name)} in year ${Math.floor(p.born)}.` : ''}</p><div class="row">${vs.slice(0, 12).map(v => `<button class="btn" data-v="${v.id}">${esc(v.name)}</button>`).join('')}</div>`; }).join('') + (W.saints.length ? '<h4>Remembered by name</h4>' + W.saints.slice(-60).reverse().map(s => `<div class="ev"><time>${s.y}</time><span>${esc(s.name)} of ${esc(s.vn)} ${esc(s.deed)}, aged ${s.age}.</span></div>`).join('') : '');
+  } else el.innerHTML = W.finds.length ? W.finds.slice().reverse().map(f => `<div class="law"><b>${esc(f.title)}</b><p style="margin:4px 0 0">${esc(f.x)}</p><small>Year ${f.y}</small></div>`).join('') : '<p class="empty">Nobody has built a lens yet. When they do, they will point it at you.</p>';
+  flags(el);
+}
+$('sheetTop').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) { page = 90; book(b.dataset.tab); } });
+$('sheetTop').addEventListener('input', e => { if (e.target.id === 'q') { q = e.target.value; page = 90; fillBook(); } if (e.target.id === 'kind') { kind = e.target.value; page = 90; fillBook(); } if (e.target.id === 'wq') worldsList(e.target.value); });
+
+async function exportAs(k, b) {
+  const was = b.textContent; b.disabled = true; b.textContent = 'Preparing'; await breath();
+  try {
+    if (k === 'copy') { await navigator.clipboard.writeText(E.txt(W)); toast('The whole book is on your clipboard.'); return; }
+    let data; if (k === 'png') data = await postcard(); else data = E[k](W);
+    if (await E.save(E.name(W, k === 'csv' ? 'chronicle' : k === 'png' ? 'postcard' : 'scriptures', k), data)) toast('Saved.');
+  } catch (e) { fail(k === 'copy' ? 'Copying was refused.' : 'The file could not be made.', e); } finally { b.disabled = false; b.textContent = was; }
+}
+function postcard() {
+  const src = P.photo(), c = document.createElement('canvas'), s = Math.min(src.width, src.height * .62) * 1.02; c.width = 1080; c.height = 1350; const x = c.getContext('2d'), g = x.createRadialGradient(370, 380, 0, 540, 675, 1000); g.addColorStop(0, '#ffd9a0'); g.addColorStop(.4, '#fba46c'); g.addColorStop(1, '#dc5449'); x.fillStyle = g; x.fillRect(0, 0, 1080, 1350);
+  x.drawImage(src, (src.width - s) / 2, src.height * .455 - s / 2, s, s, 30, 190, 1020, 1020); x.fillStyle = '#2a0f29'; x.textAlign = 'center'; x.font = '600 118px Grenze, Georgia, serif'; x.fillText(W.name, 540, 150); x.font = '400 40px Alegreya, sans-serif'; x.fillText(`Year ${Math.floor(W.year)}. ${num(S.pop(W))} people. ${W.touches} visitations.`, 540, 1290);
+  return new Promise((ok, no) => c.toBlob(b => b ? ok(b) : no(Error('The picture could not be drawn.')), 'image/png'));
+}
+
+/* ---------- the shelf of worlds ---------- */
+let shelf = [];
+async function worlds() {
+  await save(); try { shelf = await store.list(); } catch (e) { return fail('The list of worlds could not be read.', e); }
+  open('Your worlds', '<div id="wl"></div>', `<div class="row" style="margin-top:0"><input id="wq" type="search" placeholder="Search by name or date" aria-label="Search worlds"></div>`); worldsList('');
+}
+const when = t => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
+function worldsList(s) {
+  s = s.trim().toLowerCase(); const a = shelf.filter(m => !s || (m.name + ' ' + when(m.created) + ' ' + when(m.updated)).toLowerCase().includes(s));
+  $('wl').innerHTML = (a.map(m => `<div class="world"><h3>${esc(m.name)}</h3><p>Year ${m.year}, ${num(m.pop || 0)} people. Last watched ${when(m.updated)}.</p><div class="row">${m.id === meta?.id ? '<button class="btn main" data-do="close">Keep watching</button>' : `<button class="btn main" data-w="open" data-id="${m.id}">Open</button>`}<button class="btn" data-w="rename" data-id="${m.id}">Rename</button><button class="btn" data-w="backup" data-id="${m.id}">Backup file</button><button class="btn bad" data-w="del" data-id="${m.id}">Delete</button></div></div>`).join('') || '<p class="empty">No world by that name.</p>') +
+    `<h4>Begin another</h4><div class="row"><input id="newName" maxlength="24" placeholder="Name it, or let them" aria-label="Name for a new world" autocomplete="off"><button class="btn main" data-do="new">New world</button></div><div class="row"><button class="btn" data-do="restore">Restore from a backup</button><button class="btn" data-do="sound">${audio.on ? 'Turn sound off' : 'Turn sound on'}</button></div><p class="note">${store.durable ? 'Worlds are kept on this device only and saved as you go. A backup file moves one to another phone.' : 'This browser is refusing to keep data, so worlds will vanish when you close the page. Make a backup file first.'}</p>`;
+}
+async function swap(f, name) { close(); running = false; $('top').hidden = $('foot').hidden = true; $('begin').hidden = $('other').hidden = true; $('introText').textContent = ''; $('intro').hidden = false; $('find').hidden = true; flow.q.length = 0; try { await f(); enter(); } catch (e) { fail('That world could not be opened.', e); busy = false; if (W) enter(); else ready(); } }
+$('sheetBody').addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+  if (d.ex) return exportAs(d.ex, b);
+  if (d.v) return village(+d.v);
+  if (d.c !== undefined) { if (+d.c >= 0) { close(); P.look(+d.c, Math.max(1.7, P.zoom)); } return; }
+  if (d.do === 'close') close();
+  if (d.do === 'book') book('chronicle');
+  if (d.do === 'more') { page += 120; fillBook(); }
+  if (d.do === 'answer') { setTool(d.k); close(); say(d.k === 'fire' ? 'Fire warms from beside. Touch near them, not on them.' : 'Hold your thumb on the village.'); flow.t = 4; }
+  if (d.do === 'whisper') { const t = $('whisper').value.trim(), v = W.villages.find(v => v.id === whisperTo); if (!t) { $('whisper').focus(); return toast('Say something first.'); } if (v.dead) return close(); S.whisper(W, v, t); store.pref('draft', ''); close(); flow.t = 0; hinted(2); save(); }
+  if (d.do === 'correct') { const p = S.people(W, +d.p), l = p.laws.find(l => l.id === +d.l), v = S.live(W).filter(v => v.p === p.id).sort((a, b) => b.pop - a.pop)[0]; if (v) village(v.id, l.spoken); }
+  if (d.do === 'sound') { audio.on = !audio.on; store.pref('mute', !audio.on); b.textContent = audio.on ? 'Turn sound off' : 'Turn sound on'; }
+  if (d.do === 'new') { const n = $('newName').value.trim(); return swap(() => create(n)); }
+  if (d.do === 'restore') { const f = document.createElement('input'); f.type = 'file'; f.accept = '.json,application/json'; f.onchange = async () => { const file = f.files[0]; if (!file) return; if (file.size > 12e6) return toast('That file is too big to be a world.'); let t, w; try { t = await file.text(); w = S.unpack(t, G); } catch (e) { return fail('That backup could not be read.', Error('This file is not a world.')); } swap(async () => { meta = { id: uid(), created: Date.now() }; adopt(w); await save(); toast(`${w.name} is back.`); }); }; f.click(); }
+  if (d.w === 'open') return swap(async () => { await openWorld(d.id); const m = shelf.find(m => m.id === d.id), r = await catchUp(Date.now() - m.updated); if (r) setTimeout(() => gone(r), 700); });
+  if (d.w === 'backup') { try { const m = shelf.find(m => m.id === d.id), t = d.id === meta?.id ? S.pack(W) : await store.get(d.id); if (await E.save(E.name(m, 'backup', 'json'), t)) toast('Backup saved.'); } catch (e) { fail('The backup could not be made.', e); } }
+  if (d.w === 'rename') { const box = b.closest('.world'), m = shelf.find(m => m.id === d.id); box.innerHTML = `<div class="row"><input id="rn" maxlength="24" value="${esc(m.name)}" aria-label="New name"><button class="btn main" id="rnGo">Save name</button></div>`; $('rn').focus(); const go = async () => { const n = $('rn').value.trim(); if (!n) return toast('A world needs a name.'); try { m.name = n; if (m.id === meta?.id) { W.name = n; hud(); await save(); } else { const o = JSON.parse(await store.get(m.id)); o.name = n; await store.put(m, JSON.stringify(o)); } toast('Renamed. They will not be told.'); } catch (e) { fail('The name could not be saved.', e); } worldsList($('wq').value); }; $('rnGo').onclick = ev => { ev.stopPropagation(); go(); }; $('rn').onkeydown = ev => { if (ev.key === 'Enter') go(); }; }
+  if (d.w === 'del') {
+    const m = shelf.find(m => m.id === d.id), mine = m.id === meta?.id;
+    try { const text = mine ? S.pack(W) : await store.get(m.id); if (mine) { if (saving) await saving; running = false; meta = null; } await store.del(m.id); shelf = shelf.filter(x => x !== m); worldsList($('wq')?.value || '');
+      toast(`${m.name} is gone.`, 'Bring it back', async () => { try { await store.put(m, text); if (mine && !meta) { meta = m; running = true; } shelf = await store.list(); if ($('wl')) worldsList(''); toast(`${m.name} never noticed.`); } catch (e) { fail('It could not be brought back.', e); } }).then(back => { if (mine && !back && !meta) swap(() => shelf.length ? openWorld(shelf[0].id) : create()); });
+    } catch (e) { fail('That world could not be deleted.', e); }
+  }
+});
+
+/* ---------- the glass ---------- */
+const HAND = 'M196 214c-4-3-7-8-9-12-1-2 1-4 3-3l5 4-3-15c0-3 4-3 4 0l3 11v-15c0-3 4-3 4 0l1 15 3-13c1-3 5-2 4 1l-2 14 4-8c1-2 5-1 4 2l-4 13c-1 5-4 8-8 8-4 0-7-1-9-2z';
+function crack(old) {
+  const s = $('crack'); if (!old) { s.setAttribute('hidden', ''); s.innerHTML = ''; return; }
+  s.innerHTML = `<g transform="translate(200 204) scale(.42) translate(-201 -204)"><path class="h" d="${HAND}"/></g>`; s.removeAttribute('hidden'); s.setAttribute('class', 'old');
+}
+function shatter() {
+  const r = T.rng(W.seed ^ 77); let c = ''; const arms = [];
+  for (let i = 0; i < 13; i++) { let a = i / 13 * 6.283 + r() * .3, d = 3, x = 200, y = 204, p = `M${x} ${y}`; const pts = []; while (d < 170) { d += 6 + r() * 18; a += (r() - .5) * .22; x = 200 + Math.cos(a) * d; y = 204 + Math.sin(a) * d; pts.push([x, y]); p += `L${x.toFixed(1)} ${y.toFixed(1)}`; if (d > 40 && r() < .2) break; } arms.push(pts); c += `<path class="d" transform="translate(.5 .6)" d="${p}"/><path class="c" d="${p}"/>`; }
+  for (let k = 0; k < 3; k++) for (let i = 0; i < 13; i++) { const a = arms[i][k], b = arms[(i + 1) % 13][k]; if (a && b && r() < .75) c += `<path class="c" d="M${a.map(n => n.toFixed(1))}L${b.map(n => n.toFixed(1))}"/>`; }
+  const s = $('crack'); s.innerHTML = c + `<g transform="translate(200 204) scale(.42) translate(-201 -204)"><path class="h" style="opacity:0" d="${HAND}"/></g>`; s.setAttribute('class', ''); s.removeAttribute('hidden');
+}
+function ascent(p, v) {
+  close(); cinema = true; $('top').hidden = $('foot').hidden = true; clearTimeout(findT); findT = setTimeout(() => $('find').hidden = true, 5200); act = null; P.held = false;
+  const wait = s => new Promise(r => setTimeout(r, s * 1000));
+  P.launch(v, async () => {
+    shatter(); audio.impact(); if (!calm) { document.body.classList.add('shake'); setTimeout(() => document.body.classList.remove('shake'), 600); }
+    await wait(2.4); $('crack').querySelector('.h').style.opacity = 1; audio.tone(12, 0, 3, .1); await wait(2.8);
+    $('gSay').textContent = T.speak(p.lang, { s: 'you', v: 'be', o: 'kind' }).replace(/\.$/, '?'); $('gMean').textContent = 'Someone very small has put a hand against the inside of the glass. They ask: are you kind?';
+    $('gBtns').innerHTML = [['yes', 'Yes'], ['try', 'I try to be'], ['none', 'Say nothing']].map(([k, t]) => `<button data-a="${k}">${t}</button>`).join(''); $('glass').hidden = false;
+    $('gBtns').onclick = e => {
+      const a = e.target.dataset.a; if (!a) return;
+      if (a === 'end') { $('glass').hidden = true; cinema = false; $('top').hidden = $('foot').hidden = false; $('crack').setAttribute('class', 'old'); W.fresh.length = 0; W.dirtyV++; say('They have left you something on the land. Come closer, if you like.'); flow.t = 7; P.look(v.cell, 1.5); save(); return; }
+      const reply = S.answer(W, p, v, a); gift(v); audio.event('find'); $('gSay').textContent = T.speak(p.lang, { s: 'we', v: 'know', o: 'you' }); $('gMean').textContent = reply; $('gBtns').innerHTML = '<button data-a="end">Go on watching</button>'; save();
+    };
+  });
+}
+// They write back: your own sign, or a hand if you never made one, cut into the land and lit for good.
+function gift(v) {
+  const g = W.glyph || [[.5, 1], [.3, .75], [.12, .5], [.28, .6], [.25, .12], [.4, .5], [.45, 0], [.55, .5], [.68, .08], [.7, .55], [.9, .3], [.78, .75], [.5, 1]], n = [0, 1, 2].map(i => G.pos[v.cell * 3 + i]), l = Math.hypot(n[2], n[0]) || 1, r = [n[2] / l, 0, -n[0] / l], u = [n[1] * r[2] - n[2] * r[1], n[2] * r[0] - n[0] * r[2], n[0] * r[1] - n[1] * r[0]]; let c = v.cell;
+  for (let i = 0; i < g.length - 1; i++) for (let t = 0; t <= 1; t += .04) { const a = (g[i][0] + (g[i + 1][0] - g[i][0]) * t - .5) * .8, b = (.5 - g[i][1] - (g[i + 1][1] - g[i][1]) * t) * .8, q = [0, 1, 2].map(k => n[k] + r[k] * a + u[k] * b), m = Math.hypot(...q); c = G.nearest(q[0] / m, q[1] / m, q[2] / m, c); W.etch[c] = 2; W.dirty.add(c); }
+}
+
+/* ---------- time ---------- */
+const YEAR = 1.45;
+function loop(now) {
+  requestAnimationFrame(loop); const dt = Math.min(.1, (now - last) / 1000 || 0); last = now; if (dt > 0 && dt < .1) fps += (1 / dt - fps) * .02;
+  if (!W || document.hidden) return;
+  if (running && !busy) {
+    hold(now);
+    if (!paused && !cinema && sheet === null) {
+      acc += dt * speed / YEAR / S.STEP; let n = 0;
+      while (acc >= 1 && n++ < 5) { acc--; S.step(W); simN++; }
+      if (simN >= 6) { simN = 0; hud(); const F = [60, 90, 120].reduce((a, b) => Math.abs(b - fps) < Math.abs(a - fps) ? b : a), d = $('find').hidden ? S.discover(W, { w: innerWidth, h: innerHeight, fps: fps < 45 ? Math.max(1, Math.round(fps)) : F, awayHours: W.longestAway / 3600000, time: new Date().toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) }) : null; if (d?.launch) { news(0); ascent(d.p, d.v); } }
+    }
+    if (!cinema) news(dt); if (undoT > 0 && (undoT -= dt) <= 0) { $('undo').hidden = true; undoData = null; }
+  }
+  P.frame(dt, Math.min(1, acc)); if (running) pins();
+}
+function setTool(t) { tool = t; $('pins').classList.toggle('through', t !== 'look'); for (const b of $('tools').children) b.setAttribute('aria-pressed', b.dataset.t === t); }
+$('tools').innerHTML = TOOLS.map(([k, n, d]) => `<button data-t="${k}" aria-pressed="${k === 'look'}">${ico(d)}${n}</button>`).join('');
+$('tools').onclick = e => { const b = e.target.closest('button'); if (b) { setTool(b.dataset.t); audio.start(); if (b.dataset.t === 'mark') { say('Draw something on the land. They will spend centuries on it.'); flow.t = 3.5; } if (b.dataset.t !== 'look' && !(W.hint | 0)) W.hint = 1; } };
+$('pause').innerHTML = I.pause; $('bookBtn').innerHTML = I.book;
+$('pause').onclick = () => { paused = !paused; $('pause').innerHTML = paused ? I.play : I.pause; $('pause').setAttribute('aria-label', paused ? 'Play' : 'Pause'); if (paused) { W.pauses++; save(); say('Everything has stopped. They will not feel it.'); } };
+$('speed').onclick = () => { speed = speed === 1 ? 3 : speed === 3 ? 8 : 1; $('speed').textContent = speed + 'x'; };
+$('bookBtn').onclick = () => book(); $('worldBtn').onclick = worlds;
+$('ticker').onclick = () => { const c = +$('ticker').dataset.c; if (c >= 0 && c === c) P.look(c, Math.max(1.6, P.zoom)); };
+
+function resize() { P.resize(innerWidth, innerHeight); }
+addEventListener('resize', resize);
+async function leave() { hiddenAt = Date.now(); audio.sleep(); if (running) await save(); }
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden) return leave(); last = performance.now(); if (running) audio.start(); if (!running || !hiddenAt || busy || cinema || paused) return;
+  const ms = Date.now() - hiddenAt; hiddenAt = 0; if (S.yearsFor(ms) < 2) return; $('top').hidden = $('foot').hidden = true; close(); try { const r = await catchUp(ms); $('intro').hidden = true; $('top').hidden = $('foot').hidden = false; if (r) gone(r); } catch (e) { busy = false; W.offline = false; $('intro').hidden = true; $('top').hidden = $('foot').hidden = false; fail('Some of the time away was lost.', e); }
+});
+addEventListener('pagehide', leave);
+
+function enter() { $('intro').hidden = true; $('top').hidden = $('foot').hidden = false; running = true; paused = false; $('pause').innerHTML = I.pause; last = performance.now(); hud(); if ((W.hint | 0) < HINTS.length) hint(); else say(`${esc(W.name)}, year ${Math.floor(W.year)}.`); if (W.ending === 1) { W.ending = 0; W.finds.length = Math.min(W.finds.length, 8); } }
+let away = null;
+function ready() { $('load').hidden = $('loadText').hidden = true; $('begin').hidden = false; $('begin').textContent = W ? (W.touches || W.year > 3 ? `Return to ${W.name}` : 'Touch their world') : 'Make a world'; if (shelf.length > 1) $('other').hidden = false; }
+$('begin').onclick = async () => { audio.start(); if (!W) return swap(() => create()); enter(); if (away) { const r = away; away = null; gone(r); } };
+$('other').onclick = () => { enter(); worlds(); };
+
+async function boot() {
+  try {
+    progress(.05, 'Rounding the world'); await breath(); G = T.makeGeo(5); progress(.12, 'Opening the sky'); await breath();
+    try { P = T.makePlanet(cv, G); } catch (e) { console.error(e); $('load').hidden = true; $('introText').textContent = 'This device would not draw in 3D, so the world cannot be shown. Close other tabs, or turn off Low Power Mode, and try again.'; $('loadText').textContent = ''; $('begin').hidden = false; $('begin').textContent = 'Try again'; $('begin').onclick = () => location.reload(); return; }
+    cv.addEventListener('webglcontextlost', e => { e.preventDefault(); save(); toast('The picture was lost for a moment. The world is safe.'); }); cv.addEventListener('webglcontextrestored', () => W && P.setWorld(W));
+    resize(); audio.on = !store.pref('mute'); await store.open(); try { shelf = await store.list(); } catch { shelf = []; }
+    const id = store.pref('last'), m = shelf.find(x => x.id === id) || shelf[0];
+    requestAnimationFrame(loop);
+    if (m) { try { await openWorld(m.id); $('introText').textContent = `${W.name}, year ${Math.floor(W.year)}.`; away = await catchUp(Date.now() - m.updated); } catch (e) { fail('Your last world could not be opened. The others are safe.', e); busy = false; await create(); } }
+    else await create();
+    if (!store.durable) toast('This browser will not keep data. Make a backup file before you leave.', null, null, 7000);
+    shelf = await store.list().catch(() => []); ready();
+  } catch (e) { console.error(e); $('loadText').textContent = 'The world did not wake. Reload the page to try again.'; $('begin').hidden = false; $('begin').textContent = 'Reload'; $('begin').onclick = () => location.reload(); }
+}
+T.debug = { get W() { return W; }, get P() { return P; }, get G() { return G; }, village, book, setSpeed: s => speed = s };
+boot();
+if ('serviceWorker' in navigator && self === top && location.protocol === 'https:' && !globalThis.claude) navigator.serviceWorker.register('sw.js').catch(() => {});
+}

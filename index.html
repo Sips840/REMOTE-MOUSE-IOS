@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>The Holy Thumb</title>
+<meta name="claude:search" content="A god game for a phone. A small low-poly planet of villages lives behind the glass, and its people build religions, laws and superstitions out of how you touch it. Turn the globe, send rain, fire, land or sea, draw a sign, whisper commandments, and read or export their scriptures. Orange sky, teal sea. Also: Black Mirror style civilisation simulator, pocket planet, Populous.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f4845c"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Holy Thumb">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><link rel="icon" href="icon-180.png">
+<link rel="stylesheet" href="style.css">
+</head><body>
+<canvas id="globe" aria-label="The world. Drag to turn it."></canvas>
+<svg id="crack" hidden viewBox="0 0 400 400" aria-hidden="true"></svg>
+<div id="pins"></div>
+
+<header id="top" hidden>
+  <button id="worldBtn" aria-label="Your worlds"><b id="wName"></b><span id="wYear"></span></button>
+  <button id="pause" class="round" aria-label="Pause"></button>
+  <button id="speed" class="round" aria-label="Speed">1x</button>
+  <button id="bookBtn" class="round" aria-label="Open the book"></button>
+</header>
+<button id="praying" hidden></button>
+<aside id="find" hidden role="status"><b></b><p></p></aside>
+
+<footer id="foot" hidden>
+  <div id="line"><button id="ticker" aria-live="polite"></button><button id="undo" hidden>Undo</button></div>
+  <nav id="tools" aria-label="What your thumb does"></nav>
+</footer>
+
+<main id="intro">
+  <h1>The Holy Thumb</h1>
+  <div class="low"><p id="introText">A small world lives behind this glass. Nobody in it has ever looked up. Whatever you do to them will become their religion.</p>
+  <div id="load"><i></i></div><p id="loadText" role="status">Waking the world</p>
+  <button id="begin" class="big" hidden>Touch their world</button><button id="other" class="plain" hidden>Choose another world</button></div>
+</main>
+
+<section id="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="sheetTitle"><div class="grab"></div><header><h2 id="sheetTitle"></h2><button id="close" class="round" aria-label="Close"></button></header><div id="sheetTop"></div><div id="sheetBody"></div></section>
+<div id="shade" hidden></div>
+<section id="glass" hidden role="dialog" aria-modal="true" aria-labelledby="gSay"><p id="gSay"></p><p id="gMean"></p><div id="gBtns"></div></section>
+<div id="toasts" role="status"></div>
+<noscript>This world needs JavaScript to turn.</noscript>
+<script src="vendor/three.min.js"></script><script src="js/geo.js"></script><script src="js/lang.js"></script><script src="js/sim.js"></script><script src="js/planet.js"></script><script src="js/audio.js"></script><script src="js/store.js"></script><script src="js/export.js"></script><script src="js/ui.js"></script>
+</body></html>
