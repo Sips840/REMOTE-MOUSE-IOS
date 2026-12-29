@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>A rose for you</title>
+<meta data-k name="claude:search" content="A rose made of tens of thousands of glowing letters grows in the dark while its code types itself underneath, then the code pane types out a private note. Write a note, pick the colour and the letters in the petals, and send it as a link. Drag to turn it, pinch to read the petals. Also: digital flower, code rose, ASCII rose, love letter, greeting card.">
+<meta data-k name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta data-k name="theme-color" content="#000003">
+<link data-k rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;700&amp;display=swap">
+<style id="css">
+:root{color-scheme:dark;--ink:#eef4f2;--soft:#9fb0b2;--line:#263238;--panel:#070a0e;--field:#10161b;--pink:#ff5fa2;--green:#5fe0a0;--on:#2c0216;--mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:#000003;color:var(--ink);font:16px/1.5 "Instrument Sans",system-ui,sans-serif;overflow:hidden;overscroll-behavior:none;-webkit-tap-highlight-color:transparent}
+#flower{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;outline-offset:-4px}
+#flower:active{cursor:grabbing}
+button,input,textarea,select{font:inherit;color:inherit}
+button,.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:8px 16px;border:1px solid var(--line);border-radius:10px;background:var(--field);color:var(--ink);text-decoration:none;cursor:pointer;font-weight:500}
+button:hover,.btn:hover{border-color:var(--soft)}
+button:disabled{opacity:.6;cursor:default}
+.main{background:var(--pink);border-color:var(--pink);color:var(--on);font-weight:600}
+.quiet{background:none;border-color:transparent;color:var(--soft)}
+:focus-visible{outline:2px solid var(--pink);outline-offset:2px}
+svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+#top{position:fixed;z-index:3;top:calc(12px + env(safe-area-inset-top,0px));left:max(16px,env(safe-area-inset-left,0px));right:max(16px,env(safe-area-inset-right,0px));display:flex;gap:8px;pointer-events:none}
+#top button{pointer-events:auto;background:rgba(7,10,14,.7)}
+#top .sq{width:44px;padding:0}
+#top i{flex:1}
+
+#pane{position:fixed;z-index:2;left:0;right:0;bottom:0;height:34%;display:flex;flex-direction:column;background:rgba(7,10,14,.97);border-top:1px solid #1d3a3a;font:14px/1.62 var(--mono);transition:height .9s cubic-bezier(.3,.7,.2,1);padding-bottom:env(safe-area-inset-bottom,0px)}
+#pane.told{height:50%}
+#pane header,#pane footer{display:flex;justify-content:space-between;gap:12px;padding:9px max(16px,env(safe-area-inset-right,0px)) 9px max(16px,env(safe-area-inset-left,0px));white-space:nowrap}
+#pane header{border-bottom:1px solid #141c22}
+#pFile{overflow:hidden;text-overflow:ellipsis;color:#8fd8e8}
+#pState{color:var(--green)}
+#pState::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:currentColor;margin-right:8px}
+#pane footer{border-top:1px solid #141c22;color:var(--soft);font-size:13px}
+#pBar{flex:1;max-width:260px;overflow:hidden;color:#b48cf2}
+#pBody{flex:1;position:relative;overflow:hidden}
+#code{position:absolute;left:0;right:0;top:0;transition:transform .16s linear}
+#code div{white-space:pre;padding:0 16px 0 0;color:#dfe8ea;height:23px;border-left:3px solid transparent;opacity:.34}
+#code div.was{opacity:1}#code div.now{opacity:1;background:#0a1c1b;border-color:var(--green)}
+#code i{font-style:normal;display:inline-block;width:3.6em;padding-right:1.4em;text-align:right;color:#53646b;font-size:12px}
+#code .k{color:#b48cf2}#code .f{color:#6fd3ec}#code .n{color:#a6f0c6}#code .s{color:#8a999d}
+#note{position:absolute;inset:0;overflow-y:auto;padding:18px max(20px,env(safe-area-inset-right,0px)) 24px max(20px,env(safe-area-inset-left,0px));font-size:16px;line-height:1.65}
+#note h1{font:700 clamp(24px,6.5vw,32px)/1.15 var(--mono);margin:0 0 14px;color:#ff9ccb;overflow-wrap:anywhere}
+#note p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;max-width:62ch}
+#nFrom{margin-top:18px!important;color:var(--green)}
+#note em{font-style:normal;color:transparent}
+#note b{display:inline-block;width:.55em;height:1.15em;margin-right:-.55em;vertical-align:-.2em;background:var(--green)}
+#hint{position:fixed;z-index:1;left:0;right:0;bottom:calc(34% + 12px);text-align:center;color:var(--soft);padding:0 24px;transition:opacity .8s}
+#write{position:fixed;z-index:3;left:50%;transform:translateX(-50%);bottom:calc(34% + 16px);min-height:52px;padding:0 28px;font-size:17px}
+
+#desk{position:fixed;z-index:5;left:0;right:0;bottom:0;height:62%;display:flex;flex-direction:column;background:rgba(7,10,14,.98);border-top:1px solid var(--line);border-radius:18px 18px 0 0;transform:translateY(102%);visibility:hidden;transition:transform .4s cubic-bezier(.2,.8,.2,1),visibility .4s}
+#desk.on{transform:none;visibility:visible}
+#desk header{display:flex;align-items:center;gap:8px;padding:12px 12px 8px 20px}
+#desk h2{flex:1;margin:0;font:600 20px/1.2 "Instrument Sans",system-ui,sans-serif;overflow-wrap:anywhere}
+#desk .sq{width:44px;padding:0}
+.view{flex:1;overflow-y:auto;padding:4px 20px calc(24px + env(safe-area-inset-bottom,0px))}
+label,legend{display:block;font-weight:500;margin:16px 0 6px;padding:0}
+input[type=text],input[type=search],textarea,select{width:100%;min-height:44px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--field);font-size:16px}
+textarea{min-height:132px;resize:vertical;font:16px/1.6 var(--mono)}
+::placeholder{color:#7f9095}
+fieldset{border:0;margin:16px 0 0;padding:0}
+#tints{display:flex;flex-wrap:wrap;gap:8px}
+#tints label{margin:0;position:relative;cursor:pointer}
+#tints input{position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+#tints span{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 14px 0 10px;border:1px solid var(--line);border-radius:22px;font-size:15px}
+#tints span::before{content:"";width:22px;height:22px;border-radius:50%;background:linear-gradient(135deg,var(--b),var(--a) 75%)}
+#tints input:checked+span{border-color:var(--ink);background:var(--field)}
+#tints input:focus-visible+span{outline:2px solid var(--pink);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.row .main{flex:1 1 180px}
+.meta{display:flex;justify-content:space-between;gap:12px;color:var(--soft);font-size:14px;margin-top:6px}
+.small{color:var(--soft);font-size:15px;margin:8px 0 0}
+#err{color:#ffb3a6;margin:12px 0 0}
+#url{font-size:15px}
+#access{margin:16px 0 0;padding:14px 16px;border-radius:12px;background:#3a0d22}
+#access.ok{background:#14301f}
+#access p{margin:0}
+#access button{margin-top:10px}
+h3{font-size:16px;font-weight:600;margin:28px 0 0}
+#list{list-style:none;margin:12px 0 0;padding:0}
+#list li{display:flex;align-items:center;gap:4px;border-top:1px solid var(--line)}
+#list .open{flex:1;display:block;text-align:left;background:none;border:0;padding:12px 0;min-height:60px}
+#list b{display:block;font:600 17px/1.3 "Instrument Sans",system-ui,sans-serif;overflow-wrap:anywhere}
+#list small{color:var(--soft);font-size:14px;font-weight:400}
+.wait::before{content:"";width:16px;height:16px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:turn .8s linear infinite}
+@keyframes turn{to{transform:rotate(1turn)}}
+#toast{position:fixed;z-index:9;left:50%;top:calc(68px + env(safe-area-inset-top,0px));transform:translateX(-50%);max-width:calc(100% - 32px);width:max-content;display:flex;align-items:center;gap:12px;padding:10px 16px;border-radius:12px;background:var(--ink);color:#0b1214;font-weight:500;opacity:0;visibility:hidden;transition:opacity .25s,visibility .25s}
+#toast.on{opacity:1;visibility:visible}
+#toast button{background:none;border:0;color:#a11547;padding:0 4px;min-height:32px;font-weight:600}
+@media(min-width:820px){
+ #pane,#pane.told{left:auto;top:0;width:44%;max-width:640px;height:auto;border:0;border-left:1px solid #1d3a3a;font-size:15px}
+ #pane header{padding-top:24px;padding-bottom:16px}#pane footer{padding-bottom:16px}
+ #note{font-size:18px;padding:40px}
+ #top{right:auto!important}#top i{display:none}
+ #hint,#write{right:44%;left:0;bottom:32px}#write{left:28%;right:auto}
+ #desk{left:auto;top:0;height:auto;width:44%;max-width:640px;border:0;border-left:1px solid var(--line);border-radius:0;transform:translateX(102%)}
+}
+@media(prefers-reduced-motion:reduce){*,*::before{transition-duration:.01ms!important;animation-duration:2s!important}}
+</style>
+</head><body>
+<div id="ui">
+<canvas id="flower" tabindex="0" role="img" aria-label="A rose made of glowing letters. Drag, or use the arrow keys, to turn it."></canvas>
+<nav id="top">
+ <button id="mine" hidden><svg class="i" viewBox="0 0 24 24"><path d="M12 21v-8M12 13c-4 0-6-2-6-6 2 0 3 .6 4 1.600C10 6 11 4 12 3c1 1 2 3 2 5.600C15 7.600 16 7 18 7c0 4-2 6-6 6z"/></svg><span>My roses</span></button><i></i>
+ <button id="sound" class="sq" aria-pressed="false" aria-label="Play music"></button>
+ <button id="replay" class="sq" aria-label="Bloom again"><svg class="i" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.500-5.800M4 4v5h5"/></svg></button>
+</nav>
+<section id="pane">
+ <header><span id="pFile">rose.py</span><span id="pState">growing the stem</span></header>
+ <div id="pBody"><div id="code" aria-hidden="true"></div><article id="note" hidden><h1 id="nTo"></h1><p id="nBody"></p><p id="nFrom"></p></article></div>
+ <footer aria-hidden="true"><span id="pBar"></span><span id="pCount"></span></footer>
+</section>
+<p id="hint" hidden></p>
+<button id="write" class="main" hidden>Write a note</button>
+
+<aside id="desk" role="dialog" aria-labelledby="dTitle">
+ <header><button id="back" class="sq quiet" aria-label="Back to my roses" hidden><svg class="i" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2 id="dTitle">My roses</h2><button id="shut" class="sq quiet" aria-label="Close"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+
+ <div class="view" id="vList" hidden>
+  <div class="row" style="margin-top:4px"><button id="fresh" class="main">New rose</button><button id="csv">Export list</button></div>
+  <label for="find">Search</label><input type="search" id="find" placeholder="Name, words or date" autocomplete="off">
+  <p id="lState" class="small" role="status"></p>
+  <ul id="list"></ul>
+ </div>
+
+ <div class="view" id="vEdit" hidden>
+  <label for="fTo" style="margin-top:4px">Who is it for?</label><input type="text" id="fTo" maxlength="60" autocomplete="off" placeholder="Their name">
+  <label for="fNote">Your note</label><textarea id="fNote" maxlength="3000" placeholder="Say it the way you would say it to them"></textarea>
+  <div class="meta"><span id="saved" role="status"></span><span id="count"></span></div>
+  <label for="fFrom">Signed</label><input type="text" id="fFrom" maxlength="60" autocomplete="off" placeholder="Your name, or leave it a mystery">
+  <fieldset><legend>Rose colour</legend><div id="tints"></div></fieldset>
+  <label for="fSet">What the petals are written in</label><select id="fSet"><option value="note">Your note, over and over</option><option value="code">The code that grows the rose</option><option value="own">Other words you choose</option></select>
+  <div id="ownBox" hidden><label for="fWords">Your words</label><input type="text" id="fWords" maxlength="300" autocomplete="off" placeholder="A song line, a date, a private joke"></div>
+  <p id="err" role="alert" hidden></p>
+  <div class="row"><button id="seal" class="main">Get the link</button><button id="watch">Watch it bloom</button></div>
+ </div>
+
+ <div class="view" id="vSent" hidden>
+  <label for="url" style="margin-top:4px">Their private link</label><input type="text" id="url" readonly>
+  <div class="row"><button id="copy" class="main">Copy link</button><a id="wa" class="btn" target="_blank" rel="noopener">WhatsApp</a></div>
+  <div id="access"><p id="aText"></p><button id="share" hidden>Share</button></div>
+  <p class="small">Only this link opens this note. If you edit the note later, update it here and the link stays the same.</p>
+  <h3>Keep a copy</h3>
+  <div class="row" style="margin-top:8px"><button data-x="png">Picture</button><button data-x="pdf">PDF</button><button data-x="html">Offline page</button><button data-x="txt">Text</button></div>
+  <h3>Next</h3>
+  <div class="row" style="margin-top:8px"><button id="edit">Edit the note</button><button id="see">See what they will see</button></div>
+ </div>
+</aside>
+<div id="toast" role="status"><span></span><button hidden></button></div>
+</div>
+<script type="application/json" id="data">{"sealed":{}}</script>
