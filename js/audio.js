@@ -51,6 +51,7 @@ const A = T.audio = {
   },
   // Your drawing is their tune: high on the glass is high in the voice.
   tune(glyph, n = 12) { const g = glyph && glyph.length > 2 ? glyph : [[0, .7], [0, .45], [0, .3], [0, .5], [0, .2], [0, .6], [0, .7]]; return Array.from({ length: n }, (_, i) => SCALE[Math.max(0, Math.min(8, Math.round((1 - g[Math.floor(i * g.length / n)][1]) * 8)))]); },
+  crickets() { const f = 4300 + Math.random() * 500; if (!ac || !on) return; for (let k = 0; k < 3; k++) for (let i = 0; i < 3; i++) { const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + k * .42 + i * .055; o.frequency.value = f; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.012, t + .012); g.gain.linearRampToValueAtTime(0, t + .04); o.connect(g); g.connect(out); o.start(t); o.stop(t + .06); } },
   step(size = 1) { A.noise(.22, 130, .32 * Math.min(1.4, size), 'lowpass', 45); },
   dread() { if (!ac || !on) return; [-36, -35, -29].forEach((n, i) => { A.tone(n, i * .4, 6, .3, 'sawtooth'); A.tone(n + 12, i * .4, 6, .12, 'triangle'); }); A.noise(4, 90, .8, 'lowpass', 40); },
   dive(down) { A.noise(1.6, down ? 300 : 5000, .3, 'bandpass', down ? 5000 : 300); for (let i = 0; i < 9; i++) A.tone(down ? i * 3 - 5 : 19 - i * 3, i * .11, .7, .07); },

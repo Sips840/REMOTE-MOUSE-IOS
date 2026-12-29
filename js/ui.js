@@ -29,7 +29,7 @@ async function save(loud) {
   if (!W || !meta || busy) return;
   if (saving) { dirtySave = true; return saving; }
   const m = { ...meta, name: W.name, year: Math.floor(W.year), pop: Math.round(S.pop(W)), updated: Date.now(), finds: W.finds.length };
-  saving = store.put(m, S.pack(W)).then(() => { if (meta?.id === m.id) meta = m; store.pref('last', m.id); if (loud) toast('World saved.'); }, e => { fail('This world could not be saved. Keep a backup file from the worlds list.', e); }).finally(() => { saving = null; if (dirtySave) { dirtySave = false; save(); } });
+  saving = store.put(m, S.pack(W)).then(() => { if (meta?.id === m.id) meta = m; store.pref('last', m.id); keepDay(); if (loud) toast('World saved.'); }, e => { fail('This world could not be saved. Keep a backup file from the worlds list.', e); }).finally(() => { saving = null; if (dirtySave) { dirtySave = false; save(); } });
   return saving;
 }
 setInterval(() => running && !paused && save(), 5000);
@@ -64,7 +64,7 @@ function gone(r) {
 }
 
 /* ---------- the hud ---------- */
-function hud() { if (!W) return; const p = Math.max(...W.peoples.filter(p => S.alive(W, p)).map(p => p.tech), 0); $('wName').textContent = W.name; $('wYear').textContent = `Year ${Math.floor(W.year)}, ${S.AGES[Math.min(8, Math.floor(p))]}`; $('up').hidden = !W.parent || !!asking || !$('find').hidden; if (W.parent) $('up').textContent = `Climb out to ${W.parent.name}`; }
+function hud() { if (!W) return; const p = Math.max(...W.peoples.filter(p => S.alive(W, p)).map(p => p.tech), 0); $('wName').textContent = W.name; $('wYear').textContent = `Year ${Math.floor(W.year)}, ${S.AGES[Math.min(8, Math.floor(p))]}`; $('up').hidden = !W.parent || !!asking || !$('sky').hidden || !$('find').hidden; if (W.parent) $('up').textContent = `Climb out to ${W.parent.name}`; }
 function say(html) { $('ticker').innerHTML = `<span>${html}</span>`; }
 const HINTS = ['Drag to turn the world. Pinch to come closer.', 'Choose Rain, then hold your thumb on the land.', 'Tap a village to meet them. You can whisper to them too.'];
 function hint() { const h = W.hint | 0; if (h < HINTS.length) { say(HINTS[h]); } }
@@ -75,16 +75,40 @@ function news(dt) {
   flow.t -= dt; if (flow.t > 0 || !flow.q.length) return;
   const e = flow.q.shift(); say(`<i>${e.y}.</i>&nbsp;`.replace('&nbsp;', ' ') + esc(e.x)); $('ticker').dataset.c = e.c; flow.t = Math.min(6.5, 2 + e.x.length / 34); audio.event(e.t, e.t === 'prayer' && e.p ? hymn(S.people(W, e.p), 1) : null);
 }
+/* ---------- the hour ---------- */
+// mode: 'turn' (a day passes in about four minutes), 'still', or 'clock' (whatever time it is where you are).
+let day = { mode: 'turn', h: 16.4 }, dayT = 0, dragFrom = null, stillT = 0, wasNight = false, crick = 0, skyIcon = '';
+const clockNow = () => { const d = new Date(); return d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600; }, isNight = h => h > 19.8 || h < 5.4;
+const SUN = ico('<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4"/>'), MOON = ico('<path d="M19 14.5A7.5 7.5 0 019.5 5 7.5 7.5 0 1019 14.5z"/>');
+function keepDay() { store.pref('day', day); }
+function showDay() {
+  const h = day.h, ic = isNight(h) ? 'm' : 's'; if (ic !== skyIcon) { skyIcon = ic; $('skyBtn').innerHTML = ic === 'm' ? MOON : SUN; } if ($('sky').hidden) return;
+  $('skyName').textContent = T.hourName(h); $('skyTime').textContent = `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.floor(h % 1 * 60)).padStart(2, '0')}`; if (dragFrom === null) $('hour').value = h; $('hour').setAttribute('aria-valuetext', T.hourName(h)); for (const b of $('sky').querySelectorAll('button')) b.setAttribute('aria-pressed', b.dataset.m === day.mode);
+}
+function passDay(dt) {
+  if (day.mode === 'clock') day.h = clockNow(); else if (day.mode === 'turn' && running && !paused && !cinema && !busy && dragFrom === null) day.h = (day.h + dt * (isNight(day.h) ? .13 : .092)) % 24;
+  P.hour = day.h; P.sky.moonless = !running; document.body.classList.toggle('night', isNight(day.h) || day.h > 19); if ((dayT += dt) > .25) { dayT = 0; showDay(); }
+  if (!running || paused || cinema || sheet !== null) return; const n = isNight(day.h);
+  if (n !== wasNight) { wasNight = n; if ((W.nights | 0) < 4 && dragFrom === null) { W.nights = (W.nights | 0) + 1; say(n ? `Night over ${esc(W.name)}. They are lighting lamps so that you can still find them.` : `Morning. ${esc(W.name)} counts itself. Everyone is still here.`); flow.t = 5; } }
+  if (n && P.zoom > 2 && (crick -= dt) <= 0) { crick = 2 + Math.random() * 5; audio.crickets(); }
+  if (day.mode === 'still' && dragFrom === null && (stillT += dt) > 60) { stillT = -1e9; S.heavens(W, 'stuck'); }
+}
+function closeSky() { $('sky').hidden = true; $('skyBtn').setAttribute('aria-expanded', 'false'); }
+$('skyBtn').onclick = () => { audio.start(); if (!$('sky').hidden) return closeSky(); if (asking) return; $('find').hidden = true; $('sky').hidden = false; $('skyBtn').setAttribute('aria-expanded', 'true'); showDay(); };
+$('hour').oninput = e => { if (dragFrom === null) dragFrom = day.h; day.h = +e.target.value % 24; day.mode = 'still'; stillT = 0; P.hour = day.h; showDay(); };
+$('hour').onchange = () => { if (dragFrom === null) return; const d = day.h - dragFrom; dragFrom = null; keepDay(); showDay(); if (Math.abs(d) > 2.5) { S.heavens(W, d < 0 ? 'back' : 'jump'); flow.t = 0; save(); } };
+$('sky').onclick = e => { const m = e.target.dataset.m; if (!m) return; day.mode = m; stillT = 0; if (m === 'clock') day.h = clockNow(); keepDay(); showDay(); toast({ turn: 'A day takes about four minutes.', still: `It will stay ${T.hourName(day.h).toLowerCase()} until you say otherwise.`, clock: 'It is now the same time there as it is where you are.' }[m]); };
+const picture = () => 'Picture: ' + { auto: 'automatic', 3: 'everything', 0: 'light' }[P.quality];
 /* ---------- song ---------- */
 function hymn(p, lines = 3) { const g = p.laws.map(l => l.gloss).filter(Boolean), n = Math.min(lines, g.length), w = n ? Array.from({ length: n }, (_, i) => g[Math.floor(i * g.length / n)]).join(' ') : ['hand', 'sky', 'rain'].map(x => T.word(p.lang, x)).join(' '); return { text: w, words: w.replace(/[.?]/g, ''), notes: audio.tune(p.glyph, lines > 1 ? 16 : 6) }; }
 T.yourLaw = w => `To bring rain, ${w.you.rite}.`;
 T.yourProof = w => `It worked in year ${w.you.y}, and ${w.you.n > 1 ? `${w.you.n - 1} time${w.you.n > 2 ? 's' : ''}` : 'not once'} since.`;
 /* ---------- questions from below ---------- */
 let asking = null, askT = 0, askAt = 0; const ASKFOR = 34;
-function ask(a) { asking = a; askT = ASKFOR; const v = W.villages.find(v => v.id === a.v); $('askWho').textContent = `${a.n}, on a roof in ${v.name}, wants to know`; $('askQ').textContent = a.q; $('askG').textContent = a.gloss; $('ask').hidden = false; $('praying').hidden = true; audio.sing(a.gloss.replace('?', ''), [3, 5, 7, 12], .05, .6); P.look(v.cell, Math.max(1.6, P.zoom)); hud(); }
+function ask(a) { closeSky(); asking = a; askT = ASKFOR; const v = W.villages.find(v => v.id === a.v); $('askWho').textContent = `${a.n}, on a roof in ${v.name}, wants to know`; $('askQ').textContent = a.q; $('askG').textContent = a.gloss; $('ask').hidden = false; $('praying').hidden = true; audio.sing(a.gloss.replace('?', ''), [3, 5, 7, 12], .05, .6); P.look(v.cell, Math.max(1.6, P.zoom)); hud(); }
 function reply(r) { if (!asking) return; const a = asking; asking = null; $('ask').hidden = true; S.reply(W, a, r); flow.t = 0; flow.q.length = 0; save(); hud(); }
 $('ask').onclick = e => { const r = e.target.dataset.r; if (r) reply(r); };
-const quiet = () => !cinema && !busy && sheet === null && !act && $('find').hidden && $('ask').hidden && !ptr.size;
+const quiet = () => !cinema && !busy && sheet === null && !act && $('find').hidden && $('ask').hidden && $('sky').hidden && !ptr.size;
 let findT = 0;
 function banner(e) { $('find').firstElementChild.textContent = e.title || 'A discovery'; $('find').lastElementChild.textContent = e.x; $('find').hidden = false; $('find').dataset.c = e.c; clearTimeout(findT); findT = setTimeout(() => $('find').hidden = true, 6000 + e.x.length * 42); audio.event('find'); save(); }
 $('find').onclick = () => { $('find').hidden = true; clearTimeout(findT); };
@@ -215,8 +239,8 @@ async function exportAs(k, b) {
   } catch (e) { fail(k === 'copy' ? 'Copying was refused.' : 'The file could not be made.', e); } finally { b.disabled = false; b.textContent = was; }
 }
 function postcard() {
-  const src = P.photo(), c = document.createElement('canvas'), s = Math.min(src.width, src.height * .62) * 1.02; c.width = 1080; c.height = 1350; const x = c.getContext('2d'), g = x.createRadialGradient(370, 380, 0, 540, 675, 1000); g.addColorStop(0, '#ffd9a0'); g.addColorStop(.4, '#fba46c'); g.addColorStop(1, '#dc5449'); x.fillStyle = g; x.fillRect(0, 0, 1080, 1350);
-  x.drawImage(src, (src.width - s) / 2, src.height * .455 - s / 2, s, s, 30, 190, 1020, 1020); x.fillStyle = '#2a0f29'; x.textAlign = 'center'; x.font = '600 118px Grenze, Georgia, serif'; x.fillText(W.name, 540, 150); x.font = '400 40px Alegreya, sans-serif'; x.fillText(`Year ${Math.floor(W.year)}. ${num(S.pop(W))} people. ${W.touches} visitations.`, 540, 1290);
+  const src = P.photo(), c = document.createElement('canvas'), s = Math.min(src.width, src.height * .62) * 1.02; c.width = 1080; c.height = 1350; const x = c.getContext('2d'), g = x.createRadialGradient(370, 380, 0, 540, 675, 1000); sk = P.sky.sky.map(c => '#' + c.clone().convertLinearToSRGB().getHexString()), ink = isNight(day.h) || day.h > 18.2 ? '#fff1dc' : '#2a0f29'; g.addColorStop(0, sk[0]); g.addColorStop(.36, sk[1]); g.addColorStop(.74, sk[2]); g.addColorStop(1, sk[3]); x.fillStyle = g; x.fillRect(0, 0, 1080, 1350);
+  x.drawImage(src, (src.width - s) / 2, src.height * .455 - s / 2, s, s, 30, 190, 1020, 1020); x.fillStyle = ink; x.textAlign = 'center'; x.font = '600 118px Grenze, Georgia, serif'; x.fillText(W.name, 540, 150); x.font = '400 40px Alegreya, sans-serif'; x.fillText(`Year ${Math.floor(W.year)}. ${num(S.pop(W))} people. ${W.touches} visitations.`, 540, 1290);
   return new Promise((ok, no) => c.toBlob(b => b ? ok(b) : no(Error('The picture could not be drawn.')), 'image/png'));
 }
 
@@ -230,7 +254,7 @@ const when = t => new Date(t).toLocaleDateString(undefined, { day: 'numeric', mo
 function worldsList(s) {
   s = s.trim().toLowerCase(); const a = shelf.filter(m => !s || (m.name + ' ' + when(m.created) + ' ' + when(m.updated)).toLowerCase().includes(s));
   $('wl').innerHTML = (a.map(m => `<div class="world"><h3>${esc(m.name)}</h3><p>${m.within ? `Inside a glass in ${esc(m.within)}. ` : ''}Year ${m.year}, ${num(m.pop || 0)} people. Last watched ${when(m.updated)}.</p><div class="row">${m.id === meta?.id ? '<button class="btn main" data-do="close">Keep watching</button>' : `<button class="btn main" data-w="open" data-id="${m.id}">Open</button>`}<button class="btn" data-w="rename" data-id="${m.id}">Rename</button><button class="btn" data-w="backup" data-id="${m.id}">Backup file</button><button class="btn bad" data-w="del" data-id="${m.id}">Delete</button></div></div>`).join('') || '<p class="empty">No world by that name.</p>') +
-    `<h4>Begin another</h4><div class="row"><input id="newName" maxlength="24" placeholder="Name it, or let them" aria-label="Name for a new world" autocomplete="off"><button class="btn main" data-do="new">New world</button></div><div class="row"><button class="btn" data-do="restore">Restore from a backup</button><button class="btn" data-do="sound">${audio.on ? 'Turn sound off' : 'Turn sound on'}</button></div><p class="note">${store.durable ? 'Worlds are kept on this device only and saved as you go. A backup file moves one to another phone.' : 'This browser is refusing to keep data, so worlds will vanish when you close the page. Make a backup file first.'}</p>`;
+    `<h4>Begin another</h4><div class="row"><input id="newName" maxlength="24" placeholder="Name it, or let them" aria-label="Name for a new world" autocomplete="off"><button class="btn main" data-do="new">New world</button></div><div class="row"><button class="btn" data-do="restore">Restore from a backup</button><button class="btn" data-do="sound">${audio.on ? 'Turn sound off' : 'Turn sound on'}</button><button class="btn" data-do="picture">${picture()}</button></div><p class="note">${store.durable ? 'Worlds are kept on this device only and saved as you go. A backup file moves one to another phone.' : 'This browser is refusing to keep data, so worlds will vanish when you close the page. Make a backup file first.'}</p>`;
 }
 async function swap(f, name) { close(); running = false; $('top').hidden = $('foot').hidden = true; $('begin').hidden = $('other').hidden = true; $('introText').textContent = ''; $('intro').hidden = false; $('find').hidden = true; flow.q.length = 0; try { await f(); enter(); } catch (e) { fail('That world could not be opened.', e); busy = false; if (W) enter(); else ready(); } }
 $('sheetBody').addEventListener('click', async e => {
@@ -246,6 +270,7 @@ $('sheetBody').addEventListener('click', async e => {
   if (d.do === 'answer') { setTool(d.k); close(); say(d.k === 'fire' ? 'Fire warms from beside. Touch near them, not on them.' : 'Hold your thumb on the village.'); flow.t = 4; }
   if (d.do === 'whisper') { const t = $('whisper').value.trim(), v = W.villages.find(v => v.id === whisperTo); if (!t) { $('whisper').focus(); return toast('Say something first.'); } if (v.dead) return close(); S.whisper(W, v, t); store.pref('draft', ''); close(); flow.t = 0; hinted(2); save(); }
   if (d.do === 'correct') { const p = S.people(W, +d.p), l = p.laws.find(l => l.id === +d.l), v = S.live(W).filter(v => v.p === p.id).sort((a, b) => b.pop - a.pop)[0]; if (v) village(v.id, l.spoken); }
+  if (d.do === 'picture') { const n = { auto: 3, 3: 0, 0: 'auto' }[P.quality]; P.quality = n; store.pref('picture', n); b.textContent = picture(); toast({ auto: 'The phone will choose, and keep things smooth.', 3: 'Everything is on. Your battery has been told.', 0: 'Lighter picture. The world is the same underneath.' }[n]); return; }
   if (d.do === 'sound') { audio.on = !audio.on; store.pref('mute', !audio.on); b.textContent = audio.on ? 'Turn sound off' : 'Turn sound on'; }
   if (d.do === 'new') { const n = $('newName').value.trim(); return swap(() => create(n)); }
   if (d.do === 'restore') { const f = document.createElement('input'); f.type = 'file'; f.accept = '.json,application/json'; f.onchange = async () => { const file = f.files[0]; if (!file) return; if (file.size > 12e6) return toast('That file is too big to be a world.'); let t, w; try { t = await file.text(); w = S.unpack(t, G); } catch (e) { return fail('That backup could not be read.', Error('This file is not a world.')); } swap(async () => { meta = { id: uid(), created: Date.now() }; adopt(w); await save(); toast(`${w.name} is back.`); }); }; f.click(); }
@@ -273,7 +298,7 @@ function shatter() {
   const s = $('crack'); s.innerHTML = c + `<g transform="translate(200 204) scale(.42) translate(-201 -204)"><path class="h" style="opacity:0" d="${HAND}"/></g>`; s.setAttribute('class', ''); s.removeAttribute('hidden');
 }
 function ascent(p, v) {
-  close(); $('up').hidden = $('ask').hidden = true; asking = null; cinema = true; $('top').hidden = $('foot').hidden = true; clearTimeout(findT); findT = setTimeout(() => $('find').hidden = true, 5200); act = null; P.held = false;
+  close(); closeSky(); $('up').hidden = $('ask').hidden = true; asking = null; cinema = true; $('top').hidden = $('foot').hidden = true; clearTimeout(findT); findT = setTimeout(() => $('find').hidden = true, 5200); act = null; P.held = false;
   P.launch(v, async () => {
     shatter(); audio.impact(); if (!calm) { document.body.classList.add('shake'); setTimeout(() => document.body.classList.remove('shake'), 600); }
     await wait(2.4); $('crack').querySelector('.h').style.opacity = 1; audio.tone(12, 0, 3, .1); await wait(2.8);
@@ -323,7 +348,7 @@ $('up').onclick = async () => {
 let shadowIn = -1, againIn = -1;
 { let g = ''; for (let i = 1; i < 11; i++) g += `<path d="M${200 - i * 17} 640V${500 - i * 9}a${i * 17} ${i * 19} 0 01${i * 34} 0V640"/>`; $('whorl').innerHTML = g; }
 async function shadow() {
-  cinema = true; $('top').hidden = $('foot').hidden = $('up').hidden = true; P.held = false; const a = $('above'); a.hidden = false; void a.offsetWidth; audio.dread(); await wait(.3); a.classList.add('down'); await wait(calm ? 1.5 : 3.6);
+  cinema = true; closeSky(); $('top').hidden = $('foot').hidden = $('up').hidden = true; P.held = false; const a = $('above'); a.hidden = false; void a.offsetWidth; audio.dread(); await wait(.3); a.classList.add('down'); await wait(calm ? 1.5 : 3.6);
   const c = P.pick(innerWidth / 2, innerHeight * .45); if (!calm) document.body.classList.add('shake'); for (let i = 0; i < 26; i++) { if (c >= 0) { S.brush(W, 'rain', c, .7); P.fx('rain', c); } audio.act('rain'); await wait(.09); } document.body.classList.remove('shake');
   a.classList.remove('down'); await wait(calm ? .3 : 3); a.hidden = true;
   $('gSay').textContent = 'That was not you.'; $('gMean').textContent = 'Something very large has just rained on your world. What were you doing when it happened?';
@@ -362,7 +387,7 @@ function loop(now) {
     }
     if (!cinema) news(dt); if (undoT > 0 && (undoT -= dt) <= 0) { $('undo').hidden = true; undoData = null; }
   }
-  P.frame(dt, Math.min(1, acc)); if (running) pins();
+  passDay(dt); P.frame(dt, Math.min(1, acc)); if (running) pins();
 }
 function setTool(t) { tool = t; $('pins').classList.toggle('through', t !== 'look'); for (const b of $('tools').children) b.setAttribute('aria-pressed', b.dataset.t === t); }
 $('tools').innerHTML = TOOLS.map(([k, n, d]) => `<button data-t="${k}" aria-pressed="${k === 'look'}">${ico(d)}${n}</button>`).join('');
@@ -393,10 +418,10 @@ $('other').onclick = () => { enter(); worlds(); };
 
 async function boot() {
   try {
-    progress(.05, 'Rounding the world'); await breath(); G = T.makeGeo(5); progress(.12, 'Opening the sky'); await breath();
+    progress(.05, 'Rounding the world'); await breath(); G = T.makeGeo(5); T.shade.U.uTex.value = await T.shade.textures(256, k => progress(.06 + k * .05, 'Grinding the rock and the sand')); progress(.12, 'Opening the sky'); await breath();
     try { P = T.makePlanet(cv, G); } catch (e) { console.error(e); $('load').hidden = true; $('introText').textContent = 'This device would not draw in 3D, so the world cannot be shown. Close other tabs, or turn off Low Power Mode, and try again.'; $('loadText').textContent = ''; $('begin').hidden = false; $('begin').textContent = 'Try again'; $('begin').onclick = () => location.reload(); return; }
-    cv.addEventListener('webglcontextlost', e => { e.preventDefault(); save(); toast('The picture was lost for a moment. The world is safe.'); }); cv.addEventListener('webglcontextrestored', () => W && P.setWorld(W));
-    resize(); audio.on = !store.pref('mute'); await store.open(); try { shelf = await store.list(); } catch { shelf = []; }
+    cv.addEventListener('webglcontextlost', e => { e.preventDefault(); save(); toast('The picture was lost for a moment. The world is safe.'); }); cv.addEventListener('webglcontextrestored', () => { P.restore(); if (W) P.setWorld(W); });
+    { const q = store.pref('picture'); if (q === 3 || q === 0) P.quality = q; const d = store.pref('day'); if (d && isFinite(d.h) && ['turn', 'still', 'clock'].includes(d.mode)) day = d; wasNight = isNight(day.h); } resize(); audio.on = !store.pref('mute'); await store.open(); try { shelf = await store.list(); } catch { shelf = []; }
     const id = store.pref('last'), m = shelf.find(x => x.id === id) || shelf[0];
     requestAnimationFrame(loop);
     if (m) { try { await openWorld(m.id); $('introText').textContent = `${W.name}, year ${Math.floor(W.year)}.`; away = await catchUp(Date.now() - m.updated); } catch (e) { fail('Your last world could not be opened. The others are safe.', e); busy = false; await create(); } }
@@ -405,7 +430,7 @@ async function boot() {
     shelf = await store.list().catch(() => []); ready();
   } catch (e) { console.error(e); $('loadText').textContent = 'The world did not wake. Reload the page to try again.'; $('begin').hidden = false; $('begin').textContent = 'Reload'; $('begin').onclick = () => location.reload(); }
 }
-T.debug = { ask, shadow: () => { shadowIn = .1; }, get W() { return W; }, get P() { return P; }, get G() { return G; }, village, book, setSpeed: s => speed = s };
+T.debug = { ask, setHour: h => { day = { mode: 'still', h }; stillT = 0; P.hour = h; }, shadow: () => { shadowIn = .1; }, get W() { return W; }, get P() { return P; }, get G() { return G; }, village, book, setSpeed: s => speed = s };
 boot();
 if ('serviceWorker' in navigator && self === top && location.protocol === 'https:' && !globalThis.claude) navigator.serviceWorker.register('sw.js').catch(() => {});
 }

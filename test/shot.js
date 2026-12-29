@@ -1,11 +1,15 @@
-// node test/shot.js <outdir> [play|book|glass|wild] : drives the real page in a phone-sized browser and takes pictures.
+// node test/shot.js <outdir> [play|book|away|glass|wild|sky|look] : drives the real page in a phone-sized browser and takes pictures.
 const { chromium, devices } = require('playwright'), http = require('http'), fs = require('fs'), path = require('path');
 const root = path.join(__dirname, '..'), out = process.argv[2] || '.', part = process.argv[3] || 'all', on = k => part === 'all' || part === k, mime = { html: 'text/html', js: 'text/javascript', css: 'text/css', woff2: 'font/woff2', png: 'image/png', webmanifest: 'application/json' };
 const srv = http.createServer((q, r) => { const f = path.join(root, q.url === '/' ? 'index.html' : decodeURIComponent(q.url.split('?')[0])); fs.readFile(f, (e, d) => { r.writeHead(e ? 404 : 200, { 'content-type': mime[f.split('.').pop()] || 'text/plain' }); r.end(e ? '' : d); }); }).listen(0, async () => {
   const b = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-webgl', '--ignore-gpu-blocklist'] }), cx = await b.newContext({ ...devices['iPhone 15'], acceptDownloads: true }), p = await cx.newPage(), errs = [];
-  p.on('pageerror', e => errs.push(e.stack)); p.on('console', m => m.type() === 'error' && !/404/.test(m.text()) && errs.push(m.text()));
+  p.on('pageerror', e => { errs.push(e.stack); console.log(e.stack); }); p.on('console', m => m.type() === 'error' && !/404/.test(m.text()) && (errs.push(m.text()), console.log(m.text().slice(0, 1500))));
+  if (process.env.TRACE) setInterval(() => p.evaluate(() => { const { P, W } = T.debug; const n = P.sw - (globalThis._s || 0); globalThis._s = P.sw; return [n, !!P.tick2, W.ending, P.tier, document.getElementById('glass').hidden, document.getElementById('introText').textContent.slice(0, 40)].join(' '); }).then(x => console.log(Math.round(performance.now() / 1000), 'frames in 4s', x), () => {}), 4000).unref();
   const shot = n => p.screenshot({ path: path.join(out, n + '.png') }), wait = ms => p.waitForTimeout(ms);
-  await p.goto(`http://localhost:${srv.address().port}/`); await p.waitForSelector('#begin:not([hidden])', { timeout: 60000 }); await wait(1500); await shot('1-intro');
+  if (part !== 'look') await p.addInitScript(() => { if (!localStorage.getItem('thumb.picture')) localStorage.setItem('thumb.picture', '0'); });
+  // The same pipeline over fewer pixels, for computers with no graphics chip. The look part draws at full size.
+  const small = () => p.evaluate(() => { const { P } = T.debug; P.tiers[0].dpr = .4; P.tiers[0].shadow = 512; P.quality = 0; });
+  await p.goto(`http://localhost:${srv.address().port}/`); await p.waitForSelector('#begin:not([hidden])', { timeout: 60000 }); if (part !== 'look') await small(); await wait(1500); await shot('1-intro');
   await p.tap('#begin'); await wait(1500); await shot('2-play');
   const at = () => p.evaluate(() => { const { W, P } = T.debug, v = T.S.live(W)[0]; P.look(v.cell, 1.8); return v.id; }), pos = id => p.evaluate(id => { const { W, P } = T.debug; return P.screen(W.villages.find(v => v.id === id).cell, 1.02); }, id);
   const id = await at(); await wait(2500); let s = await pos(id);
@@ -26,16 +30,42 @@ const srv = http.createServer((q, r) => { const f = path.join(root, q.url === '/
   await p.tap('[data-tab=chronicle]'); await p.fill('#q', '');
   for (const k of ['pdf', 'docx', 'txt', 'csv', 'png']) { const [d] = await Promise.all([p.waitForEvent('download', { timeout: 15000 }), p.evaluate(k => { Object.defineProperty(navigator, 'canShare', { value: () => false, configurable: true }); document.querySelector(`[data-ex=${k}]`).click(); }, k)]); await d.saveAs(path.join(out, 'ex.' + k)); console.log(d.suggestedFilename()); await wait(300); }
   await p.tap('#close'); await p.tap('#worldBtn'); await wait(700); await shot('14-worlds');
-  const y = await p.evaluate(() => Math.floor(T.debug.W.year)); await p.reload(); await p.waitForSelector('#begin:not([hidden])', { timeout: 60000 }); const y2 = await p.evaluate(() => Math.floor(T.debug.W.year)); console.log('survives reload', y, y2); /* autosave runs every five seconds, about four years */ if (y2 < y - 4) errs.push('lost years on reload');
+  const y = await p.evaluate(() => Math.floor(T.debug.W.year)); await p.reload(); await p.waitForSelector('#begin:not([hidden])', { timeout: 60000 }); await small(); const y2 = await p.evaluate(() => Math.floor(T.debug.W.year)); console.log('survives reload', y, y2); /* autosave runs every five seconds, about four years */ if (y2 < y - 4) errs.push('lost years on reload');
   }
-  if (on('glass')) {
-  if (part === 'glass') { await wait(1500); await p.tap('#pause'); await wait(1500); await p.reload(); await p.waitForSelector('#begin:not([hidden])', { timeout: 60000 }); }
+  if (on('away')) {
+  if (part === 'away') { await wait(1500); await p.tap('#pause'); await wait(1500); await p.reload(); await p.waitForSelector('#begin:not([hidden])', { timeout: 60000 }); await small(); }
   // Pretend two hours went by.
   await p.tap('#begin'); await wait(300); await p.evaluate(async () => { const l = await T.store.list(); const t = await T.store.get(l[0].id); l[0].updated -= 72e5; await T.store.put(l[0], t); T.store.put = async () => {}; }); await p.reload(); await p.waitForSelector('#begin:not([hidden])', { timeout: 90000 }); await p.tap('#begin'); await wait(900); await shot('15-away'); await p.tap('[data-do=close]');
+  }
+  if (on('glass')) {
   // Run to the glass.
   await p.evaluate(() => { const { W } = T.debug; for (const q of W.peoples) q.tech = Math.max(q.tech, 5.1); T.debug.setSpeed(8); });
   for (let i = 0; i < 90; i++) { await p.evaluate(() => { const { W } = T.debug; for (const q of W.peoples) q.tech += .12; document.getElementById('find').hidden = true; }); await wait(450); if (i === 1) await shot('16-find'); if (await p.evaluate(() => T.debug.W.ending)) break; }
   await wait(4500); await shot('17-launch'); await p.waitForSelector('#glass:not([hidden])', { timeout: 60000 }); await wait(900); await shot('18-glass'); await p.tap('[data-a=try]'); await wait(500); await shot('19-reply'); await p.tap('[data-a=end]'); await wait(6000); await shot('20-after');
+  }
+  if (on('sky')) {
+  const need = (c, m) => { if (!c) errs.push(m); }, hour = () => p.evaluate(() => T.debug.P.hour); await p.evaluate(() => { document.getElementById('find').hidden = true; });
+  const h0 = await hour(); await wait(2500); need(await hour() > h0, 'time does not pass'); await p.tap('#skyBtn'); await wait(500); await shot('60-sky'); const b = await p.locator('#hour').boundingBox();
+  const drag = async (a, z) => { await touch('touchStart', [{ x: b.x + b.width * a, y: b.y + 22 }]); for (let i = 1; i <= 6; i++) await touch('touchMove', [{ x: b.x + b.width * (a + (z - a) * i / 6), y: b.y + 22 }]); await touch('touchEnd', []); await wait(600); };
+  await drag((await hour()) / 24, .88); console.log('slider', await p.evaluate(() => [document.getElementById('hour').value, T.debug.P.hour]), b); const h1 = await hour(); need(h1 > 20.5 && h1 < 23, 'slider went to ' + h1); need(await p.evaluate(() => T.debug.W.suns === 1), 'nobody noticed the sun move'); await wait(700); await shot('61-night');
+  await wait(1500); need(await hour() === h1, 'the hour was not held'); await p.reload(); await p.waitForSelector('#begin:not([hidden])', { timeout: 60000 }); await small(); need(Math.abs(await hour() - h1) < .01, 'the hour was forgotten'); await wait(500); await shot('62-intro-night'); await p.tap('#begin'); await p.evaluate(() => { document.getElementById('find').hidden = true; });
+  await p.tap('#skyBtn'); await p.tap('[data-m=clock]'); await wait(300); const d = await p.evaluate(() => { const n = new Date(); return Math.abs(T.debug.P.hour - n.getHours() - n.getMinutes() / 60); }); need(d < .1, 'clock is off by ' + d); await p.tap('[data-m=turn]'); await p.tap('#skyBtn'); need(await p.locator('#sky').isHidden(), 'panel stays open');
+  }
+  if (on('look')) {
+  // Every effect on, one still frame each, so a slow computer can still judge the picture.
+  const only = process.argv[4], still = async (n, f) => { if (only && !only.split(',').some(k => n.startsWith(k))) return; await p.evaluate(f); const t = Date.now(), u = await p.evaluate(() => { const { P } = T.debug; for (let i = 0; i < 3; i++) P.frame(.5, 0); P.quality = 3; P.frame(.016, 0); P.frame(.016, 0); const s = P.gl.domElement, c = document.createElement('canvas'); c.width = s.width; c.height = s.height; c.getContext('2d').drawImage(s, 0, 0); const u = c.toDataURL('image/png'); P.quality = 0; return u; }); fs.writeFileSync(path.join(out, n + '.png'), Buffer.from(u.split(',')[1], 'base64')); console.log(n, Date.now() - t, 'ms'); };
+  await p.evaluate(() => { const { W } = T.debug, S = T.S; for (let i = 0; i < 1000; i++) { S.step(W); if (i % 30 === 0) { const v = S.live(W).find(v => v.need); if (v) { const k = v.need; S.brush(W, k, k === 'fire' ? T.debug.G.nb[v.cell][0] : v.cell); S.gesture(W, { kind: k, cells: [v.cell], secs: 1, hour: 21, side: .8, glyph: null }); } } } W.fresh.length = 0; document.getElementById('find').hidden = true; S.wakeIdol(W); }); await p.tap('#pause');
+  await still('40-globe', () => { T.debug.P.zoom = 1; });
+  const big = () => { const { W, P } = T.debug, v = T.S.live(W).sort((a, b) => b.pop - a.pop)[0]; P.look(v.cell, 6.5); };
+  await still('41-town', big);
+  await still('42-coast', () => { const { W, P, G } = T.debug; let best = 0, bs = -1; for (let c = 0; c < G.n; c++) if (W.h[c] < 0 && W.h[c] > -.1) { const s = G.ring(c, 3).reduce((a, [m]) => a + Math.max(0, W.h[m]), 0); if (s > bs) { bs = s; best = c; } } P.look(best, 5); });
+  await still('43-mountain', () => { const { W, P } = T.debug; let b = 0; W.h.forEach((h, i) => { if (h > W.h[b]) b = i; }); P.look(b, 4); });
+  await still('44-idol', () => { const { W, P } = T.debug; P.look(W.idol.cell, 5); });
+for (const [n, h] of [['50', 6.5], ['51', 12], ['52', 18.6], ['53', 23]]) { await still(n + '-globe', `T.debug.setHour(${h}); T.debug.P.zoom = 1;`); await still(n + '-town', `T.debug.setHour(${h}); { const v = T.S.live(T.debug.W).sort((a, b) => b.pop - a.pop)[0]; T.debug.P.look(v.cell, 4.6); }`); }
+  if (!only || only.includes('44')) { // Take each effect away and make sure the picture notices.
+    const d = await p.evaluate(() => { const { P, W } = T.debug, t = P.tiers[3], r = {}; t.dpr = 1; P.look(W.idol.cell, 4); for (let i = 0; i < 3; i++) P.frame(.5, 0); const s = P.gl.domElement, snap = () => { P.quality = 3; P.frame(0, 0); P.frame(0, 0); const c = document.createElement('canvas'); c.width = 200; c.height = 340; const x = c.getContext('2d'); x.drawImage(s, 0, 0, 200, 340); return x.getImageData(0, 0, 200, 340).data; }, full = snap(); for (const k of ['bloom', 'vol', 'refl', 'blades']) { const o = t[k]; t[k] = 0; const n = snap(); t[k] = o; let e = 0; for (let i = 0; i < n.length; i++) e += Math.abs(n[i] - full[i]); r[k] = +(e / n.length).toFixed(2); } P.quality = 0; return r; }); console.log('change when removed', d); for (const k in d) if (d[k] < .05) errs.push(k + ' does nothing');
+  }
+  const bad = await p.evaluate(() => { const g = T.debug.P.gl; return [g.getContext().getError(), g.info.render.triangles, g.info.programs.length]; }); console.log('gl error, triangles, programs', bad); if (bad[0]) errs.push('gl error ' + bad[0]);
   }
   if (on('wild')) {
   const need = (c, m) => { if (!c) errs.push(m); }, hush = () => p.evaluate(() => { document.getElementById('find').hidden = true; document.querySelector('#ask:not([hidden]) [data-r=no]')?.click(); });
@@ -46,7 +76,7 @@ const srv = http.createServer((q, r) => { const f = path.join(root, q.url === '/
   await p.evaluate(() => { const { W } = T.debug; let a = null; for (let i = 0; i < 400 && !a; i++) { W.lastAsk = -99; a = T.S.petition(W); } T.debug.ask(a); }); await wait(800); await shot('23-ask'); await p.tap('[data-r=yes]'); need(await p.evaluate(() => T.debug.W.log.some(e => /The sky said yes/.test(e.x))), 'answer lost');
   await p.evaluate(() => { const { W, village } = T.debug; village(W.inner.v); }); await wait(900); await shot('24-glass-sheet'); const upper = await p.evaluate(() => T.debug.W.name); await p.tap('[data-do=hymn]'); await wait(300); await p.tap('[data-do=dive]'); await wait(700); await shot('25-dive');
   await settled(() => T.debug.W.depth === 1 && !document.getElementById('foot').hidden && document.getElementById('dive').hidden); await wait(800); await shot('26-inside');
-  await p.reload(); await p.waitForSelector('#begin:not([hidden])', { timeout: 60000 }); await p.tap('#begin'); await wait(600); need(await p.evaluate(() => T.debug.W.depth === 1), 'inner world not kept');
+  await p.reload(); await p.waitForSelector('#begin:not([hidden])', { timeout: 60000 }); await small(); await p.tap('#begin'); await wait(600); need(await p.evaluate(() => T.debug.W.depth === 1), 'inner world not kept');
   await p.evaluate(() => { const { W, G } = T.debug, S = T.S, c = G.nb[S.live(W)[0].cell][0]; for (let i = 0; i < 5; i++) S.brush(W, 'fire', c); S.gesture(W, { kind: 'fire', cells: [c], secs: 1, hour: 21, side: .8 }); W.ending = 2; }); await hush(); await p.waitForSelector('#up:not([hidden])', { timeout: 20000 }); await p.tap('#up');
   await settled(() => !T.debug.W.depth && !document.getElementById('foot').hidden && document.getElementById('dive').hidden); await wait(900); await shot('27-out'); need(await p.evaluate(u => T.debug.W.name === u && ['It came through', 'They climbed out'].every(t => T.debug.W.log.some(e => e.title === t)), upper), 'nothing came through');
   await hush(); await p.evaluate(() => T.debug.shadow()); for (let i = 0; i < 20 && await p.evaluate(() => document.getElementById('above').hidden); i++) { await hush(); await wait(400); }

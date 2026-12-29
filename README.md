@@ -14,6 +14,7 @@ It is a web page with no server and no build step. It runs in Safari on an iPhon
 * **They carve you.** Out of a hill, from memory, with legs. Then it stands up. Fire, rain, life, land, sea and your Sign all do something different to it.
 * **They sing.** Hymns are sung aloud in each people's own language, to a tune taken from the shape of your drawing.
 * **They make a glass of their own.** There is a world in it. You can go in, and what you do there comes back out. It goes down as far as you like.
+* **The sun moves.** A day passes in about four minutes: dawn, noon, golden hour, sunset, dusk, and a night with a moon, stars, crickets and lit windows. The sun button lets you drag it, hold it still, or match your own clock. They notice.
 * **Turning the phone on its side** is a serious event.
 * **They speak.** Each people has its own consistent language. When a people splits, the sounds shift.
 * **Time passes without you.** A minute away is a year for them, up to 240 years.
@@ -45,6 +46,20 @@ Then open `http://localhost:8000`. To put it on a phone, host the folder anywher
 ## Tests
 
     node test/sim.test.js            # fifteen whole histories, no screen
-    node test/shot.js out play       # real page, phone sized; also: book, glass, wild
+    node test/shot.js out play       # real page, phone sized; also: book, away, glass, wild, sky, look
 
 Fonts are Grenze Gotisch and Alegreya Sans (SIL OFL). three.js is MIT. Licences are in `vendor/`.
+
+## How it is drawn
+
+Nothing is downloaded; every texture is computed on the phone while the world loads.
+
+* **Physical materials** (`js/shade.js`): four generated texture layers (turf, rock, sand, snow), projected from three sides and blended by height, water, forest and fire, lit by a generated evening sky.
+* **Procedural instancing**: up to 38,000 blades of grass and flowers whose positions are never stored; each blade works out where it stands from its number. Trees, houses, clouds and people are instanced too.
+* **Reflections**: the sea is a ball, so a flat mirror would be wrong. The world is drawn a second time turned inside out through the sphere, which gives planar style reflections on a curved sea.
+* **Volumetric light** (`js/post.js`): every ray is marched through the air and checked against the sun's shadow map.
+* **Emissive bloom**: windows at night, embers, lightning and your Sign are brighter than white, in an HDR frame, and spill.
+* **Hours** (`js/sky.js`): eleven moments of the day, each with its own sky, light, haze and exposure, blended. Reflections are relit as the hour changes.
+* **Grade**: filmic tone curve, plum shadows, honey lights, colder and flatter while there is a war.
+
+The picture has four quality levels. It starts at the third and moves by itself to hold the frame rate; the list of worlds has a button to pin it. WebGL 2 is required (iOS 15 or later).

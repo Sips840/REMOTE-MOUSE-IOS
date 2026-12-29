@@ -628,6 +628,15 @@ S.climb = function (W, C) {
   }
 };
 // The phone was turned on its side.
+// Somebody moved the sun. how: 'back', 'jump' or 'stuck'.
+S.heavens = function (W, how) {
+  if (W.heavy !== undefined && W.year - W.heavy < 9) return; W.heavy = W.year; W.suns = (W.suns | 0) + 1; const v = pick(W, live(W)); if (!v) return; const p = people(W, v.p);
+  note(W, how === 'stuck' ? 'wrath' : 'faith', fresh(W, {
+    back: [`The sun went backwards. In ${v.name} they ate breakfast again, to be safe.`, `The day ran the wrong way. A baker in ${v.name} watched the bread become dough and has retired.`, `The shadows walked home early. ${v.name} has asked whether yesterday still counts.`],
+    jump: [`The afternoon did not happen. ${v.name} would like it back.`, `The sun crossed the sky in one breath. Every rooster in ${v.name} has lost its voice.`, `It was morning, and then it was not. ${v.name} is paying its workers for the day anyway, after some shouting.`],
+    stuck: [`The sun has stopped. ${v.name} has run out of names for this hour.`, `The sky is holding its breath. In ${v.name} nobody knows when to go to bed, so nobody has.`, `The shadows have not moved in ${v.name}. Children have drawn around them.`] }[how]), p, v);
+  if (W.suns === 1) for (const q of W.peoples) if (q.seen && alive(W, q)) law(W, q, 'The day is as long as it is wanted. Finish your work early.', `The sun was moved by hand, year ${Math.floor(W.year)}.`, 'sun', { gloss: T.speak(q.lang, { s: 'sky', v: 'turn' }) });
+};
 S.tilt = function (W, wide) {
   W.tilts = (W.tilts | 0) + 1; const v = pick(W, live(W)), p = people(W, v.p);
   if (W.tilts === 1) { note(W, 'wrath', `The sky fell onto its side. It is wide now. Every cup in ${v.name} slid off every table, and all the goats are in one corner.`, p, v); for (const q of W.peoples) if (q.seen && alive(W, q)) law(W, q, 'The sky has two shapes, tall and wide. Hold on to something.', `The first turning, year ${Math.floor(W.year)}.`, 'tilt', { gloss: T.speak(q.lang, { s: 'sky', v: 'turn' }) }); }

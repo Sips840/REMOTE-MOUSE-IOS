@@ -17,11 +17,13 @@
   <button id="worldBtn" aria-label="Your worlds"><b id="wName"></b><span id="wYear"></span></button>
   <button id="pause" class="round" aria-label="Pause"></button>
   <button id="speed" class="round" aria-label="Speed">1x</button>
+  <button id="skyBtn" class="round" aria-label="Time of day" aria-expanded="false" aria-controls="sky"></button>
   <button id="bookBtn" class="round" aria-label="Open the book"></button>
 </header>
 <button id="praying" hidden></button>
 <button id="up" hidden></button>
 <section id="ask" hidden role="dialog" aria-labelledby="askQ"><i id="askWho"></i><b id="askQ"></b><em id="askG"></em><div><button data-r="yes">Yes</button><button data-r="no">No</button><button data-r="none">Say nothing</button></div><span id="askT"></span></section>
+<section id="sky" hidden role="group" aria-label="Time of day"><header><b id="skyName"></b><span id="skyTime"></span></header><input id="hour" type="range" min="0" max="23.95" step="0.05" aria-label="Hour of the day"><div><button data-m="turn">Days pass</button><button data-m="still">Hold it here</button><button data-m="clock">My clock</button></div></section>
 <aside id="find" hidden role="status"><b></b><p></p></aside>
 
 <footer id="foot" hidden>
@@ -41,5 +43,5 @@
 <section id="glass" hidden role="dialog" aria-modal="true" aria-labelledby="gSay"><p id="gSay"></p><p id="gMean"></p><div id="gBtns"></div></section>
 <div id="toasts" role="status"></div>
 <noscript>This world needs JavaScript to turn.</noscript>
-<script src="vendor/three.min.js"></script><script src="js/geo.js"></script><script src="js/lang.js"></script><script src="js/sim.js"></script><script src="js/planet.js"></script><script src="js/audio.js"></script><script src="js/store.js"></script><script src="js/export.js"></script><script src="js/ui.js"></script>
+<script src="vendor/three.min.js"></script><script src="js/geo.js"></script><script src="js/lang.js"></script><script src="js/sim.js"></script><script src="js/shade.js"></script><script src="js/post.js"></script><script src="js/sky.js"></script><script src="js/planet.js"></script><script src="js/audio.js"></script><script src="js/store.js"></script><script src="js/export.js"></script><script src="js/ui.js"></script>
 </body></html>
