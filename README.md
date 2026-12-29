@@ -46,7 +46,7 @@ Then open `http://localhost:8000`. To put it on a phone, host the folder anywher
 ## Tests
 
     node test/sim.test.js            # fifteen whole histories, no screen
-    node test/shot.js out play       # real page, phone sized; also: book, away, glass, wild, sky, look
+    node test/shot.js out play       # real page, phone sized; also: book, away, glass, wild, sky, hands, look
 
 Fonts are Grenze Gotisch and Alegreya Sans (SIL OFL). three.js is MIT. Licences are in `vendor/`.
 

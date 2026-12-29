@@ -30,7 +30,7 @@ M.textures = async function (size = 256, tick = () => {}) {
 };
 
 /* ---------- uniforms every material shares ---------- */
-M.U = { uTex: { value: null }, uA: { value: null }, uB: { value: null }, uT: { value: 0 }, uSun: { value: new X.Vector3(0, 1, 0) }, uKey: { value: new X.Vector3(0, 1, 0) }, uKC: { value: new X.Color(2.5, 2.15, 1.7) }, uAC: { value: new X.Color(.36, .27, .32) }, uRefl: { value: null }, uReflOn: { value: 0 }, uRes: { value: new X.Vector2(1, 1) }, uNear: { value: 0 }, uLamp: { value: 0 } };
+M.U = { uTex: { value: null }, uA: { value: null }, uB: { value: null }, uT: { value: 0 }, uSun: { value: new X.Vector3(0, 1, 0) }, uKey: { value: new X.Vector3(0, 1, 0) }, uKC: { value: new X.Color(2.5, 2.15, 1.7) }, uAC: { value: new X.Color(.36, .27, .32) }, uRefl: { value: null }, uReflOn: { value: 0 }, uRes: { value: new X.Vector2(1, 1) }, uNear: { value: 0 }, uTo: { value: new X.Vector4(0, 1, 0, 0) }, uToC: { value: new X.Color() }, uToR: { value: .2 }, uLamp: { value: 0 } };
 
 // The world itself is two small float textures, one texel per cell. Land, sea, grass and reflections all read them.
 M.CELL = `
@@ -75,7 +75,8 @@ vSy=length(instanceMatrix[1].xyz); vId=fract(instanceMatrix[3].x*317.7+instanceM
 vW=(modelMatrix*vec4(transformed,1.)).xyz;
 #endif
 ${inj.vEnd || ''}`);
-    s.fragmentShader = `uniform float uT,uNear,uLamp;uniform vec3 uSun,uKey,uKC;uniform mat3 normalMatrix;\nvarying vec3 vP,vNo,vW;varying float vSy,vId;\n${M.NOISE}\nfloat night(){ return max(uLamp,smoothstep(.16,-.14,dot(normalize(vW),uSun))); }\n${inj.fPars || ''}\n` + s.fragmentShader
+    s.fragmentShader = `uniform float uT,uNear,uLamp,uToR;uniform vec4 uTo;uniform vec3 uToC;uniform vec3 uSun,uKey,uKC;uniform mat3 normalMatrix;\nvarying vec3 vP,vNo,vW;varying float vSy,vId;\n${M.NOISE}\nvec3 thumb(vec3 p){ if(uTo.w<.004) return vec3(0.); float d=distance(normalize(p),uTo.xyz)/uToR, r=.92+.05*sin(uT*7.); return uToC*uTo.w*(smoothstep(.11,0.,abs(d-r))*1.5+smoothstep(1.,0.,d)*.22+smoothstep(.07,0.,abs(d-fract(uT*1.3)*r))*.35); }
+float night(){ return max(uLamp,smoothstep(.16,-.14,dot(normalize(vW),uSun))); }\n${inj.fPars || ''}\n` + s.fragmentShader
       .replace('#include <map_fragment>', inj.fColor || '')
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n' + (inj.fRough || ''))
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + (inj.fNormal || ''))
@@ -99,7 +100,7 @@ M.land = () => M.std('land', { roughness: 1 }, {
     float eg=smoothstep(.1,.5,vE*(.7+lo*.6)); diffuseColor.rgb=mix(gc,${v3('#ff2f6e')},eg*.9);`,
   fRough: 'roughnessFactor=mix(gt.a,.45,kd.z*.4); if(vD.x<.02&&vD.x>-.05) roughnessFactor=mix(roughnessFactor,.28,smoothstep(.02,.0,vD.x));',
   fNormal: 'normal=normalize(normalMatrix*normalize(on-gr*(.55+.75*uNear)*(vD.x<0.?.3:1.)));',
-  fGlow: `totalEmissiveRadiance+=${v3('#ff2f6e')}*eg*(.75+.5*sin(uT*1.6+vP.y*20.))*1.5; float em=smoothstep(.45,.95,vD.w)*smoothstep(.62,.35,gt.r); totalEmissiveRadiance+=vec3(5.,1.15,.12)*em*(.55+.45*sin(uT*7.+lo*40.));`
+  fGlow: `totalEmissiveRadiance+=thumb(vP); totalEmissiveRadiance+=${v3('#ff2f6e')}*eg*(.75+.5*sin(uT*1.6+vP.y*20.))*1.5; float em=smoothstep(.45,.95,vD.w)*smoothstep(.62,.35,gt.r); totalEmissiveRadiance+=vec3(5.,1.15,.12)*em*(.55+.45*sin(uT*7.+lo*40.));`
 });
 M.landDepth = () => { const m = new X.MeshDepthMaterial({ depthPacking: X.RGBADepthPacking }); m.customProgramCacheKey = () => 'landDepth'; m.onBeforeCompile = s => { Object.assign(s.uniforms, M.U); s.vertexShader = LANDV + '\n' + s.vertexShader.replace('#include <begin_vertex>', LANDN + LANDP); }; return m; };
 
@@ -111,7 +112,7 @@ M.sea = () => M.std('sea', { roughness: .13, transparent: true, envMapIntensity:
     float dp=clamp(-vD.x*3.4,0.,1.), sh=1.-smoothstep(0.,.055,-vD.x+(q1.r-.75)*.03);
     fo=smoothstep(.5,.95,sin((-vD.x*150.)+uT*1.3+q1.r*9.)*.5+.5)*sh*.75+smoothstep(.02,.004,-vD.x)*.8; fo*=step(vD.x,.02);
     diffuseColor.rgb=mix(${v3('#1fb5ac')},${v3('#04405f')},pow(dp,.55)); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.95,.98,.96),fo); diffuseColor.a=mix(.58,.97,pow(dp,.4)); diffuseColor.a=max(diffuseColor.a,fo);`,
-  fRough: 'roughnessFactor=mix(.2,.1,uNear)+fo*.6;',
+  fRough: 'roughnessFactor=mix(.2,.1,uNear)+fo*.6;', fGlow: 'vec3 th=thumb(vP); totalEmissiveRadiance+=th; diffuseColor.a=max(diffuseColor.a,min(.9,max(th.r,max(th.g,th.b))));',
   fNormal: 'normal=normalize(normalMatrix*normalize(on-wg*mix(.1,.34,uNear)));',
   fEnd: `float fr=.05+.95*pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),4.); vec3 pn=normal-normalize(normalMatrix*on);
     vec4 rf=texture2D(uRefl,gl_FragCoord.xy/uRes+pn.xy*vec2(.05,.09)); float ra=rf.a*clamp(fr*1.6+.2,0.,.85)*uReflOn*(1.-fo); outgoingLight=mix(outgoingLight,rf.rgb/max(rf.a,.001),ra); diffuseColor.a=clamp(max(diffuseColor.a,max(ra,fr*.8)),0.,1.);`

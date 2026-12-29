@@ -96,6 +96,9 @@ T.makePlanet = function (canvas, G) {
   const sails = inst(up(new X.ConeGeometry(.007, .02, 3), .014), flat({ color: 0xffffff }), 48);
   const towers = inst(up(new X.CylinderGeometry(.35, 1, 1, 8), .5), SH.stone('tower', { color: lin('#e9dccb'), roughness: .4, metalness: .35 }), 40);
   const clouds = inst(new X.IcosahedronGeometry(1, 3), SH.cloud(), 120, 0);
+  /* weather you bring yourself: a dark cloud and long drops */
+  const storm = inst(new X.IcosahedronGeometry(1, 3), SH.std('plain', { color: lin('#8fa3cf'), emissive: lin('#33456f'), roughness: 1, transparent: true, opacity: .62 }), 14, 0), drops = inst(new X.BoxGeometry(.0011, .034, .0011), new X.MeshBasicMaterial({ color: new X.Color(1.5, 2.1, 2.5), transparent: true, opacity: .8, depthWrite: false }), 90, 0); drops.castShadow = drops.receiveShadow = false; drops.renderOrder = 4; storm.renderOrder = 3;
+  const TOUCH = { rain: ['#8fe8ff', .2, 1.5], life: ['#b6ff5a', .17, 1.3], fire: ['#ff7a1f', .13, 3], land: ['#ffc46a', .15, 1.6], sea: ['#4ff0e0', .15, 1.5], mark: ['#ff2f6e', .07, 1.8] }, hand = { d: new X.Vector3(0, 1, 0), t: 9, k: '', w: 0, rain: 0 };
   const flags = new Map();
   const colour = i => S.COLOURS[i % 8], hue = i => tmp.set(colour(i)).convertSRGBToLinear();
 
@@ -111,7 +114,7 @@ T.makePlanet = function (canvas, G) {
   pg.setAttribute('position', new X.BufferAttribute(pp, 3)); pg.setAttribute('color', new X.BufferAttribute(pc, 3)); pg.setAttribute('sz', new X.BufferAttribute(ps, 1));
   const pm = new X.ShaderMaterial({ transparent: true, depthWrite: false, vertexColors: true, uniforms: { z: { value: 1 } }, vertexShader: 'attribute float sz;uniform float z;varying vec3 c;void main(){c=color;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_PointSize=sz*z;}', fragmentShader: 'varying vec3 c;void main(){float d=length(gl_PointCoord-.5);gl_FragColor=vec4(c,smoothstep(.5,.38,d));}' });
   const points = new X.Points(pg, pm); points.frustumCulled = false; globe.add(points);
-  const HOT = { '#fff1a8': 9, '#ff2f6e': 4, '#ffd23f': 7, '#ff5a1f': 6, '#ffb23f': 8, '#fff6ea': 1.4 }; // things that shine
+  const HOT = { '#fff1a8': 9, '#ff2f6e': 4, '#ffd23f': 7, '#ff5a1f': 6, '#ffb23f': 8, '#fff6ea': 1.8, '#e9fbff': 2.6, '#ff8fb0': 1.8, '#d8f06a': 1.8, '#e9b45f': 1.5, '#d8fbf6': 1.8 }; // things that shine
   const emit = (dir, r, vr, life, c, size, spread = .06, side = 0) => { const p = parts[pi] = { d: [dir[0] + (Math.random() - .5) * spread, dir[1] + (Math.random() - .5) * spread, dir[2] + (Math.random() - .5) * spread], r, vr, t: life, T: life, s: size, w: [(Math.random() - .5) * side, (Math.random() - .5) * side, (Math.random() - .5) * side] }; const l = Math.hypot(...p.d); p.d = p.d.map(x => x / l); cA.set(c).convertSRGBToLinear().multiplyScalar(HOT[c] || 1); pc.set([cA.r, cA.g, cA.b], pi * 3); pg.attributes.color.needsUpdate = true; pi = (pi + 1) % PN; };
   const cellDir = c => [G.pos[c * 3], G.pos[c * 3 + 1], G.pos[c * 3 + 2]];
 
@@ -179,6 +182,15 @@ T.makePlanet = function (canvas, G) {
     },
     screen(c, r = 1.06) { V.set(...cellDir(c)).applyQuaternion(globe.quaternion); const vis = V.dot(N.copy(cam.position).normalize()); V.multiplyScalar(r).project(cam); return { x: (V.x + 1) * w / 2, y: (1 - V.y) * h / 2, vis }; },
     look(c, z) { focus = { c, t: 0 }; if (z) P.zoom = z; },
+    // Called for as long as a thumb is pressing, so whatever it does is plain to see even where the land is slow to change.
+    touch(kind, c) { if (c < 0) return; const n = V.set(...cellDir(c)); if (hand.t > .6) hand.d.copy(n); hand.to = n.clone(); hand.t = 0; hand.k = kind; const [col, r, b] = TOUCH[kind]; SU.uToC.value.copy(lin(col)).multiplyScalar(b); SU.uToR.value = r / Math.min(2.2, Math.max(1, zoom * .55)); },
+    weatherOf(dt) {
+      hand.t += dt; const on = hand.t < .32; hand.w += ((on ? 1 : 0) - hand.w) * Math.min(1, dt * (on ? 14 : 3.5)); if (hand.w < .004) hand.w = 0; if (hand.to) hand.d.lerp(hand.to, Math.min(1, dt * 12)).normalize(); SU.uTo.value.set(hand.d.x, hand.d.y, hand.d.z, hand.w);
+      hand.rain += ((on && hand.k === 'rain' ? 1 : 0) - hand.rain) * Math.min(1, dt * (on ? 7 : 1.8)); const g = hand.rain; storm.count = drops.count = 0; if (g < .02) return;
+      const sz = 1 / Math.min(2, Math.max(1, zoom * .5)), d = hand.d, a = new X.Vector3(d.y, d.z, d.x).cross(d).normalize(), b = d.clone().cross(a), at = (x, y) => [d.x + a.x * x + b.x * y, d.y + a.y * x + b.y * y, d.z + a.z * x + b.z * y], top = zoom > 2.5 ? 1.16 : 1.21;
+      for (let i = 0; i < 14; i++) { const q = i * 2.4 + time * .15, r = .029 * Math.sqrt(i) * sz; place(storm, i, at(Math.cos(q) * r, Math.sin(q) * r), top + .006 * Math.sin(i * 3 + time * 2), (.056 - i * .0017) * sz * g, 0, .034 * sz * g); } storm.count = 14; storm.instanceMatrix.needsUpdate = true;
+      for (let i = 0; i < 90; i++) { const q = i * 2.39996, r = .0185 * Math.sqrt(i) * sz, f = (time * 2.3 + i * .618) % 1; place(drops, i, at(Math.cos(q) * r, Math.sin(q) * r), top - .01 - f * (top - 1.015), (g > .3 ? 1 : 0) * Math.max(.7, sz)); } drops.count = 90; drops.instanceMatrix.needsUpdate = true;
+    },
     fx(kind, c) {
       const d = cellDir(c), r = elev(Math.max(0, W.h[c]));
       if (kind === 'rain') for (let i = 0; i < 5; i++) emit(d, 1.27 + Math.random() * .04, -.42, .55, i % 3 ? '#e9fbff' : '#0b4f66', 3.2, .24);
@@ -206,7 +218,7 @@ T.makePlanet = function (canvas, G) {
       const D = P.dist(), z = 1.02 + (D - 1.02) / zoom; const lean = Math.min(1, Math.max(0, (zoom - 1.7) / 4.5)) * .95, far = z - 1; // Closer in, lean over so houses have walls.
       cam.position.set(0, -Math.sin(lean) * far, 1 + Math.cos(lean) * far); cam.lookAt(0, 0, 1);
       cam.setViewOffset(w, h, 0, h * (.045 + lift), w, h);
-      pm.uniforms.z.value = dpr * Math.min(2.6, .75 + zoom * .35); lampM.uniforms.z.value = dpr * (2.2 + zoom * 1.1) * Math.max(.0, 1 - (zoom - 2.2) * .5);
+      pm.uniforms.z.value = dpr * Math.min(3.4, 1.15 + zoom * .45); lampM.uniforms.z.value = dpr * (2.2 + zoom * 1.1) * Math.max(.0, 1 - (zoom - 2.2) * .5);
       if (W.dirty.size) {
         const fs = new Set(); let n = 0; for (const c of W.dirty) { fs.add(c); W.dirty.delete(c); if (++n > 1600) break; }
         survey(fs); treeDirty = true;
@@ -214,6 +226,7 @@ T.makePlanet = function (canvas, G) {
       treeAt -= dt; if (treeDirty && treeAt <= 0) { treeDirty = false; treeAt = .5; P.trees(); }
       if (vSeen !== W.dirtyV) { vSeen = W.dirtyV; P.towns(); } else if ((P.tw = (P.tw || 0) + dt) > 3) { P.tw = 0; P.towns(); }
       P.sw = (P.sw | 0) + 1; SU.uT.value = time % 1000; SU.uNear.value = Math.min(1, Math.max(0, (zoom - 1.2) / 2.4));
+      P.weatherOf(dt);
       /* clouds */
       let n = 0; for (const c of cloudSeeds) { const an = c.a + time * c.s; for (let i = 0; i < c.n; i++) { const u = (i - (c.n - 1) / 2), y = c.y + Math.sin(i * 1.9 + c.k) * .012, r = Math.sqrt(Math.max(.05, 1 - y * y)), q = an + u * .034 / r, s = (.03 + .022 * Math.abs(Math.sin(i * 2.1 + c.k))) * (1 - Math.abs(u) / c.n * .7) * (zoom > 2 ? Math.max(0, 1 - (zoom - 2) * .7) : 1); place(clouds, n++, [Math.cos(q) * r, y, Math.sin(q) * r], 1.225, s, 0, s * .55); } } clouds.count = n; clouds.instanceMatrix.needsUpdate = true;
       /* travellers */

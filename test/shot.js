@@ -1,4 +1,4 @@
-// node test/shot.js <outdir> [play|book|away|glass|wild|sky|look] : drives the real page in a phone-sized browser and takes pictures.
+// node test/shot.js <outdir> [play|book|away|glass|wild|sky|hands|look] : drives the real page in a phone-sized browser and takes pictures.
 const { chromium, devices } = require('playwright'), http = require('http'), fs = require('fs'), path = require('path');
 const root = path.join(__dirname, '..'), out = process.argv[2] || '.', part = process.argv[3] || 'all', on = k => part === 'all' || part === k, mime = { html: 'text/html', js: 'text/javascript', css: 'text/css', woff2: 'font/woff2', png: 'image/png', webmanifest: 'application/json' };
 const srv = http.createServer((q, r) => { const f = path.join(root, q.url === '/' ? 'index.html' : decodeURIComponent(q.url.split('?')[0])); fs.readFile(f, (e, d) => { r.writeHead(e ? 404 : 200, { 'content-type': mime[f.split('.').pop()] || 'text/plain' }); r.end(e ? '' : d); }); }).listen(0, async () => {
@@ -43,6 +43,19 @@ const srv = http.createServer((q, r) => { const f = path.join(root, q.url === '/
   for (let i = 0; i < 90; i++) { await p.evaluate(() => { const { W } = T.debug; for (const q of W.peoples) q.tech += .12; document.getElementById('find').hidden = true; }); await wait(450); if (i === 1) await shot('16-find'); if (await p.evaluate(() => T.debug.W.ending)) break; }
   await wait(4500); await shot('17-launch'); await p.waitForSelector('#glass:not([hidden])', { timeout: 60000 }); await wait(900); await shot('18-glass'); await p.tap('[data-a=try]'); await wait(500); await shot('19-reply'); await p.tap('[data-a=end]'); await wait(6000); await shot('20-after');
   }
+  if (on('hands')) {
+  // Every power must land, at every zoom, by day and night, and after the browser misbehaves.
+  const acts = () => p.evaluate(() => ({ ...T.debug.W.acts })), calmDown = () => p.evaluate(() => { document.getElementById('find').hidden = true; document.querySelector('#ask:not([hidden]) [data-r=none]')?.click(); });
+  const press = async (name, k) => { await calmDown(); const a = (await acts())[k], q = await pos(id); await hold(q.x, q.y, 500); await wait(250); const b = (await acts())[k]; console.log(name, k, a, '->', b); if (b !== a + 1) errs.push(`${name}: ${k} did nothing`); };
+  const near = z => p.evaluate(([id, z]) => { const { W, P } = T.debug; P.look(W.villages.find(v => v.id === id).cell, z); for (let i = 0; i < 4; i++) P.frame(.5, 0); }, [id, z]);
+  if (!process.argv[4]) { await p.tap('[data-t=rain]'); for (const z of [1, 3, 6]) { await near(z); await press('zoom ' + z, 'rain'); }
+  await near(1.6); await touch('touchStart', [{ x: 196, y: 380 }]); await wait(2600); await shot('70-raining'); await touch('touchEnd', []); await wait(400); for (const k of ['life', 'land', 'sea', 'fire']) { await p.tap(`[data-t=${k}]`); await press('power', k); } await p.tap('[data-t=rain]');
+  await p.evaluate(() => { const v = T.debug.W.villages.find(v => !v.dead); v.need = 'rain'; v.needT = 0; }); await press('praying', 'rain');
+  await p.tap('#skyBtn'); await p.tap('[data-m=still]'); await p.tap('#skyBtn'); await press('after the sun panel', 'rain');
+  } else await p.tap('[data-t=rain]');
+  // A finger whose lift was never reported.
+  await p.evaluate(() => document.getElementById('globe').dispatchEvent(new PointerEvent('pointerdown', { pointerId: 77, pointerType: 'touch', isPrimary: true, clientX: 60, clientY: 500, bubbles: true }))); await hold(200, 480, 300); await wait(200); await press('after a lost finger', 'rain'); await press('and again', 'rain');
+  }
   if (on('sky')) {
   const need = (c, m) => { if (!c) errs.push(m); }, hour = () => p.evaluate(() => T.debug.P.hour); await p.evaluate(() => { document.getElementById('find').hidden = true; });
   const h0 = await hour(); await wait(2500); need(await hour() > h0, 'time does not pass'); await p.tap('#skyBtn'); await wait(500); await shot('60-sky'); const b = await p.locator('#hour').boundingBox();
@@ -59,6 +72,7 @@ const srv = http.createServer((q, r) => { const f = path.join(root, q.url === '/
   const big = () => { const { W, P } = T.debug, v = T.S.live(W).sort((a, b) => b.pop - a.pop)[0]; P.look(v.cell, 6.5); };
   await still('41-town', big);
   await still('42-coast', () => { const { W, P, G } = T.debug; let best = 0, bs = -1; for (let c = 0; c < G.n; c++) if (W.h[c] < 0 && W.h[c] > -.1) { const s = G.ring(c, 3).reduce((a, [m]) => a + Math.max(0, W.h[m]), 0); if (s > bs) { bs = s; best = c; } } P.look(best, 5); });
+  await still('46-rain', () => { const { W, P } = T.debug, v = T.S.live(W)[0]; P.look(v.cell, 1.8); for (let i = 0; i < 3; i++) P.frame(.5, 0); const f = P.frame; let n = 0; P.frame = (d, q, c) => { if (n++ < 9) P.touch('rain', v.cell); else P.frame = f; f(Math.min(d, .1), q, c); }; });
   await still('43-mountain', () => { const { W, P } = T.debug; let b = 0; W.h.forEach((h, i) => { if (h > W.h[b]) b = i; }); P.look(b, 4); });
   await still('44-idol', () => { const { W, P } = T.debug; P.look(W.idol.cell, 5); });
 for (const [n, h] of [['50', 6.5], ['51', 12], ['52', 18.6], ['53', 23]]) { await still(n + '-globe', `T.debug.setHour(${h}); T.debug.P.zoom = 1;`); await still(n + '-town', `T.debug.setHour(${h}); { const v = T.S.live(T.debug.W).sort((a, b) => b.pop - a.pop)[0]; T.debug.P.look(v.cell, 4.6); }`); }

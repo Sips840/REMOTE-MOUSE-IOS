@@ -132,14 +132,17 @@ function pins() {
 $('praying').onclick = () => { const v = W.villages.find(v => v.id === +$('praying').dataset.id); if (v) P.look(v.cell, Math.max(1.5, P.zoom)); };
 
 /* ---------- hands ---------- */
-const ptr = new Map(); let act = null, pinch = null, tap = null;
+const ptr = new Map(); let act = null, pinch = null, tap = null, lastDown = 0;
 const cv = $('globe');
+// Safari sometimes forgets to say that a finger has left. Left alone, that ghost turns every later touch into a pinch and no power works again.
+function exorcise() { ptr.clear(); if (act) { act.begun ? finish() : act = null; } P.held = false; pinch = tap = null; }
 function down(e) {
-  if (!running || busy || cinema) return; audio.start(); try { cv.setPointerCapture(e.pointerId); } catch { /* synthetic pointers cannot be captured */ } ptr.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (!running || busy || cinema) return; if (e.isPrimary && ptr.size) exorcise(); audio.start(); try { cv.setPointerCapture(e.pointerId); } catch { /* synthetic pointers cannot be captured */ } ptr.set(e.pointerId, { x: e.clientX, y: e.clientY }); lastDown = performance.now();
   if (ptr.size === 1) {
     const c = P.pick(e.clientX, e.clientY); tap = { x: e.clientX, y: e.clientY, t: performance.now(), c };
     if (tool !== 'look' && c >= 0) act = { kind: tool, c, cells: new Set(), pts: [], t0: performance.now(), n: 0, next: performance.now() + 110, side: e.clientX / innerWidth, begun: false };
     else P.held = true;
+    if (act) P.touch(act.kind, c);
   } else { if (act && !act.begun) act = null; else if (act) finish(); tap = null; P.held = true; pinch = null; }
 }
 function move(e) {
@@ -156,15 +159,20 @@ function upp(e) {
   if (!ptr.size) P.held = false; tap = null;
 }
 cv.addEventListener('pointerdown', down); cv.addEventListener('pointermove', move); cv.addEventListener('pointerup', upp);
-cv.addEventListener('pointercancel', e => { ptr.delete(e.pointerId); if (act) { act.begun ? finish() : act = null; } if (!ptr.size) P.held = false; pinch = tap = null; });
+// A cancelled touch that was already a press still counts; a lost capture is a lift nobody mentioned.
+cv.addEventListener('pointercancel', e => { if (act && ptr.size === 1 && performance.now() - act.t0 > 90) return upp(e); ptr.delete(e.pointerId); if (act) { act.begun ? finish() : act = null; } if (!ptr.size) P.held = false; pinch = tap = null; });
+cv.addEventListener('lostpointercapture', e => { if (ptr.has(e.pointerId)) upp(e); });
+// The phone's own count of fingers is the truth.
+for (const t of ['touchend', 'touchcancel']) document.addEventListener(t, e => { if (!e.touches.length && ptr.size) setTimeout(() => { if (ptr.size && performance.now() - lastDown > 60) { const [k] = ptr.keys(); if (ptr.size === 1) upp({ pointerId: k }); else exorcise(); } }, 40); }, { passive: true });
+cv.addEventListener('touchstart', e => { if (e.touches.length === 1 && ptr.size > 1) { const t = e.touches[0]; exorcise(); down({ pointerId: t.identifier, clientX: t.clientX, clientY: t.clientY, isPrimary: true }); } }, { passive: true });
 cv.addEventListener('wheel', e => { e.preventDefault(); if (running) P.zoom *= Math.exp(-e.deltaY * .0016); }, { passive: false });
 for (const t of ['gesturestart', 'gesturechange', 'dblclick', 'contextmenu']) document.addEventListener(t, e => { if (!e.target.closest?.('#sheetBody')) e.preventDefault(); }, { passive: false });
 function hinted(n) { if ((W.hint | 0) === n) { W.hint = n + 1; setTimeout(() => W && running && hint(), 900); } }
 
 function idolTip() { const d = S.idolAlive(W); if (!d) return; P.look(d.cell, Math.max(3, P.zoom)); say(esc(d.tame ? 'It kneels when you look at it. It will help whoever is praying, as best a thumb can.' : `It has killed ${d.kills}. Fire hurts it. Rain shrinks it. Life feeds it. It was carved to look like you, so it might respect your Sign.`)); flow.t = 9; }
 function begin() { act.begun = true; act.snap = { text: S.pack(W, true), log: W.log.slice(), kind: act.kind }; if (act.kind === 'mark') act.pts.push([tap?.x ?? 0, tap?.y ?? 0]); }
-function brush() { act.n++; act.cells.add(act.c); S.brush(W, act.kind, act.c, act.kind === 'fire' ? 1 : 1.1); P.fx(act.kind, act.c); audio.act(act.kind); if (W.ending === 0) W.touched = 1; }
-function stroke(a, b) { if (!act.begun) begin(); let c = a, g = 60; while (c !== b && g--) { let m = c, d = G.dot2(c, b); for (const n of G.nb[c]) if (G.dot2(n, b) > d) { d = G.dot2(n, b); m = n; } if (m === c) break; c = m; act.cells.add(c); S.brush(W, 'mark', c); P.fx('mark', c); } act.n++; }
+function brush() { act.n++; act.cells.add(act.c); S.brush(W, act.kind, act.c, act.kind === 'fire' ? 1 : 1.1); P.fx(act.kind, act.c); P.touch(act.kind, act.c); audio.act(act.kind); if (W.ending === 0) W.touched = 1; }
+function stroke(a, b) { if (!act.begun) begin(); let c = a, g = 60; while (c !== b && g--) { let m = c, d = G.dot2(c, b); for (const n of G.nb[c]) if (G.dot2(n, b) > d) { d = G.dot2(n, b); m = n; } if (m === c) break; c = m; act.cells.add(c); S.brush(W, 'mark', c); P.fx('mark', c); P.touch('mark', c); } act.n++; }
 function hold(now) { if (act && now > act.next && ptr.size === 1) { if (!act.begun) begin(); act.next = now + (act.kind === 'fire' ? 230 : 85); brush(); } }
 function finish() {
   const a = act; act = null; let glyph = null;
@@ -349,7 +357,7 @@ let shadowIn = -1, againIn = -1;
 { let g = ''; for (let i = 1; i < 11; i++) g += `<path d="M${200 - i * 17} 640V${500 - i * 9}a${i * 17} ${i * 19} 0 01${i * 34} 0V640"/>`; $('whorl').innerHTML = g; }
 async function shadow() {
   cinema = true; closeSky(); $('top').hidden = $('foot').hidden = $('up').hidden = true; P.held = false; const a = $('above'); a.hidden = false; void a.offsetWidth; audio.dread(); await wait(.3); a.classList.add('down'); await wait(calm ? 1.5 : 3.6);
-  const c = P.pick(innerWidth / 2, innerHeight * .45); if (!calm) document.body.classList.add('shake'); for (let i = 0; i < 26; i++) { if (c >= 0) { S.brush(W, 'rain', c, .7); P.fx('rain', c); } audio.act('rain'); await wait(.09); } document.body.classList.remove('shake');
+  const c = P.pick(innerWidth / 2, innerHeight * .45); if (!calm) document.body.classList.add('shake'); for (let i = 0; i < 26; i++) { if (c >= 0) { S.brush(W, 'rain', c, .7); P.fx('rain', c); P.touch('rain', c); } audio.act('rain'); await wait(.09); } document.body.classList.remove('shake');
   a.classList.remove('down'); await wait(calm ? .3 : 3); a.hidden = true;
   $('gSay').textContent = 'That was not you.'; $('gMean').textContent = 'Something very large has just rained on your world. What were you doing when it happened?';
   $('gBtns').innerHTML = [['sit down', 'Sitting'], ['lie on your side with your phone', 'Lying down'], ['avoid something important', 'Avoiding something'], ['do absolutely nothing', 'Nothing']].map(([k, t]) => `<button data-y="${k}">${t}</button>`).join(''); $('glass').hidden = false;
@@ -361,7 +369,7 @@ async function shadow() {
 }
 const STILL = { 'sit down': 'you were sitting', 'lie on your side with your phone': 'you were lying down', 'avoid something important': 'you are still avoiding it', 'do absolutely nothing': 'you did nothing' };
 function again() {
-  const c = P.pick(innerWidth / 2, innerHeight * .45), w = W; if (c < 0 || !W.you) return; let i = 0; const t = setInterval(() => { if (i++ > 14 || W !== w) return clearInterval(t); S.brush(W, 'rain', c, .6); P.fx('rain', c); audio.act('rain'); }, 90);
+  const c = P.pick(innerWidth / 2, innerHeight * .45), w = W; if (c < 0 || !W.you) return; let i = 0; const t = setInterval(() => { if (i++ > 14 || W !== w) return clearInterval(t); S.brush(W, 'rain', c, .6); P.fx('rain', c); P.touch('rain', c); audio.act('rain'); }, 90);
   W.you.n++; say(`It rained again, and that was not you either. It is ${W.you.n > 2 ? 'definitely' : 'probably'} because ${STILL[W.you.rite] || 'you did it right'}.`); flow.t = 8; againIn = W.you.n < 5 ? 140 : -1; save();
 }
 
