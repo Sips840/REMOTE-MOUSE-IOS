@@ -98,7 +98,7 @@ function addPeople(W, L, parent) {
   const p = { id: W.next++, name: T.nameIn(L, () => R(W)), lang: L, c: free.length ? free[0] : Math.floor(R(W) * 8), god: cap(T.word(L, 'god')), aspects: { rain: 0, life: 0, fire: 0, land: 0, sea: 0, mark: 0, silence: 0 }, mood: 0, tech: 0,
     laws: [], rites: [], parent: parent ? parent.id : 0, born: W.year, seen: false, glyph: null };
   p.name = 'the ' + p.name + pick(W, ['', '', 'i', 'im', 'ae']);
-  if (parent) { p.tech = parent.tech; p.mood = parent.mood; p.seen = parent.seen; p.aspects = { ...parent.aspects }; p.laws = parent.laws.map(l => ({ ...l, id: W.next++ })); p.rites = parent.rites.map(x => ({ ...x })); }
+  if (parent) { p.tech = parent.tech; p.mood = parent.mood; p.seen = parent.seen; p.aspects = { ...parent.aspects }; p.laws = parent.laws.map(l => ({ ...l, id: W.next++ })); p.rites = parent.rites.map(x => ({ ...x })); p.told = { ...parent.told }; p.glyph = parent.glyph; }
   W.peoples.push(p);
   return p;
 }
@@ -138,7 +138,7 @@ function law(W, p, text, why, k, extra) {
   const l = { id: W.next++, y: Math.floor(W.year), text, why, k, gloss: '', ...extra };
   l.why = l.why.replace(/,(?=[,.])/g, '').replace(/, when/, ' when');
   p.laws.push(l);
-  if (p.laws.length > 16) p.laws.splice(p.laws.findIndex(q => !q.spoken), 1);
+  if (p.laws.length > 22) p.laws.splice(p.laws.findIndex(q => !q.spoken), 1);
   return l;
 }
 
@@ -220,6 +220,7 @@ S.gesture = function (W, g) {
   for (const w of W.wars.slice()) {
     if (saw.some(([v]) => v.p === w.a) && saw.some(([v]) => v.p === w.b)) endWar(W, w, `${cap(people(W, w.a).name)} and ${people(W, w.b).name} both looked up at the same moment and forgot who was winning. The war is over.`);
   }
+  idolTouched(W, k, cells);
   habits(W, saw.map(x => people(W, x[0].p)));
   for (const v of live(W)) if (W.h[v.cell] <= 0) drown(W, v);
   return saw.length;
@@ -386,6 +387,7 @@ S.step = function (W) {
   }
   if (W.year - W.lastPrayer > 9 && L.filter(v => v.need).length < 3 && W.year > 5 && chance(W, .09)) prayer(W, L);
   W.walkers = W.walkers.filter(w => { w.i++; if (w.i >= w.path.length - 1) { arrive(W, w); return false; } return true; });
+  idolStep(W);
   if (Math.floor(W.year) !== y0) yearly(W, L);
 };
 const mineStones = (W, p) => W.villages.filter(q => q.p === p.id && q.temple).length;
@@ -454,6 +456,7 @@ function yearly(W, L) {
       startWar(W, p, o, t ? `who will not ${RITES[t.rite][1]}${t.bad ? ' any less' : ''}` : pick(W, ['over a well that both sides agree is not very good', 'about a borrowed ladder', 'because of a song', 'over which of them saw the first goat', 'after a remark about soup']));
     }
   }
+  idolYear(W, L, ps); innerYear(W, L);
   for (const w of W.wars.slice()) {
     const a = people(W, w.a), b = people(W, w.b);
     if (!alive(W, a) || !alive(W, b)) { W.wars.splice(W.wars.indexOf(w), 1); continue; }
@@ -477,6 +480,7 @@ S.discover = function (W, facts) {
   const list = [
     ['corners', 5.05, 'The sky has corners', `With the great lens at {v}, {n} has found the edge of the sky. It is not a dome. It is a flat pane, ${facts.w} units wide and ${facts.h} tall, with rounded corners.`],
     ['gap', 5.45, 'It sleeps', facts.awayHours > .5 ? `{n} has compared the ice cores. There are gaps where nothing touched us; the longest matches ${facts.awayHours >= 1.5 ? Math.round(facts.awayHours) + ' hours' : 'about an hour'} of some larger clock. {n} thinks ${g} sleeps, or has a job.` : `{n} has looked for the days when ${g} was absent and cannot find any yet. "It has been here the whole time," {n} writes. "Does it not have anywhere to be?"`],
+    ...(W.parent ? [['upper', 5.6, 'There is a second sky', `Behind the glass {n} has found another glass, and faces against it: a whole crowd, in a town called ${W.parent.town}. They look worried. Above them, much larger, there is something with one eye open. {n} waved at both.`]] : []),
     ['frames', 5.85, 'Time is not smooth', `{n} filmed a falling cup and slowed it until it stopped. The world is not continuous. It is redrawn about ${facts.fps} times a second. Between one and the next, there is nothing at all, not even waiting.`],
     ['words', 6.25, 'There are words in the sky', `{n} has resolved the shapes along the lower edge of the sky. They are words. One of them is "${word[top[0]]}". It brightens just before it happens. We have been praying to a button.`],
     ['count', 6.65, 'We have been counting', () => `The archive at {v} is complete. ${g} has touched us ${W.touches} times. ${W.toll.fire + W.toll.sea ? `${Math.round(W.toll.fire + W.toll.sea)} of us died of it.` : 'None of us has ever died of it.'} ${W.prayersHeard} prayers were answered, ${W.prayersMissed} were not. {n} asks that these numbers be read aloud once, somewhere ${g} can hear.`],
@@ -490,7 +494,7 @@ S.discover = function (W, facts) {
     W.finds.push({ k, title, x, y: Math.floor(W.year), p: p.id, r: Date.now() });
     return note(W, 'find', x, p, v, { title });
   }
-  if (p.tech >= 8.15 && !W.ending && W.finds.length >= list.length) { W.ending = 1; note(W, 'find', `At ${v.name} everyone has come outside. Nobody is praying. They are counting backwards.`, p, v, { title: 'The Ascent' }); return { launch: true, p, v }; }
+  if (p.tech >= 8.15 && !W.ending && list.every(l => W.finds.some(f => f.k === l[0]))) { W.ending = 1; note(W, 'find', `At ${v.name} everyone has come outside. Nobody is praying. They are counting backwards.`, p, v, { title: 'The Ascent' }); return { launch: true, p, v }; }
   return null;
 };
 S.answer = function (W, p, v, a) {
@@ -505,6 +509,132 @@ S.answer = function (W, p, v, a) {
   return reply;
 };
 S.dejaVu = (W, k) => { W.undos++; const v = pick(W, live(W)); if (v) note(W, 'faith', `Several people in ${v.name} remember ${{ rain: 'rain', life: 'a forest', fire: 'a fire', land: 'a hill', sea: 'a flood', mark: 'some writing' }[k] || 'something'} that did not happen. The priests advise against comparing notes.`, people(W, v.p), v); };
+
+/* ---------- they ask you things ---------- */
+// Each question: when it may be asked, the words, and the law that follows from yes, no, or nothing.
+const ASKS = S.ASKS = {
+  thumb: [() => 1, 'Is that a thumb?', 'It is a thumb. We were right to be specific.', 'It is not a thumb. Burn the statues of the thumb.', 'It will not say what it is. It may not know.'],
+  made: [() => 1, 'Did you make us?', 'We were made on purpose. Stand up straight.', 'Nobody made us. We are nobody\'s fault.', 'It was asked if it made us and it looked away.'],
+  alone: [() => 1, 'Is there anyone else up there with you?', 'There are other hands. They are not interested in us.', 'The hand is alone up there. Be nice to it.', 'Do not ask the hand about its friends.'],
+  goats: [() => 1, 'Were the goats on purpose?', 'The goats are deliberate.', 'The goats were an accident, and must be told gently.', 'No comment was made about the goats.'],
+  dead: [W => W.year > 60, 'We keep losing people. Do you have them?', 'The dead are up there. Wave.', 'The dead are not up there. Keep them here, by talking about them.', 'It was asked where the dead are. It was quiet for a long time. We think it has some too.'],
+  mean: [W => W.toll.fire > 0, 'Did you mean the fire?', 'It meant the fire. We must have done something. Make a list.', 'The fire was a mistake. Gods have clumsy days.', 'It will not talk about the fire. Neither will we.'],
+  more: [(W, n) => n > 1, 'The others say you love them more. Do you?', 'The others are loved more. We shall be funnier.', 'We are the favourites. This need not be mentioned more than daily.', 'It would not choose. Everybody has decided it meant them.'],
+  stop: [W => W.year > 90, 'If we asked you to stop, would you?', 'It would stop if we asked. Nobody is to ask.', 'It would not stop if we asked. It was honest, at least.', 'We asked if it would stop. It stopped to think, which proves something.'],
+  afraid: [W => W.year > 120, 'Are you afraid of anything?', 'Even the hand is afraid. Leave a light on for it.', 'The hand fears nothing, and so cannot be trusted near stairs.', 'It is afraid of the question.'],
+  end: [W => W.year > 150, 'Will this end?', 'It will end. Finish the soup.', 'It will not end. Pace yourselves.', 'We asked if it will end. We have decided not to have asked.'],
+  above: [W => W.year > 200, 'Who do you pray to?', 'There is a hand above the hand. Poor thing.', 'The hand has nobody to pray to. Pray for it.', 'It looked up. We all saw it look up.'],
+  tuesday: [() => 1, 'May we have Tuesdays off?', 'Tuesdays are holy, and nothing shall be done in them.', 'There is no such day as Tuesday.', 'Tuesdays are unclear. Work slowly on them, in case.']
+};
+S.petition = function (W) {
+  if (W.offline || W.ending === 1 || W.year < 14 || W.year - (W.lastAsk || 0) < 34 || !chance(W, .1)) return null;
+  const ps = W.peoples.filter(p => p.seen && alive(W, p)); if (!ps.length) return null;
+  const p = pick(W, ps), told = p.told = p.told || {}, ks = Object.keys(ASKS).filter(k => told[k] === undefined && ASKS[k][0](W, ps.length)); if (!ks.length) return null;
+  const v = live(W).filter(q => q.p === p.id).sort((a, b) => b.pop - a.pop)[0], shared = ks.filter(k => ps.some(o => o !== p && o.told && o.told[k] && o.told[k] !== 'none')), k = pick(W, shared.length && chance(W, .6) ? shared : ks); W.lastAsk = W.year;
+  return { p: p.id, v: v.id, k, n: T.nameIn(p.lang, () => R(W)), q: ASKS[k][1], gloss: T.speak(p.lang, { s: 'you', v: k, o: 'us' }).replace(/\.$/, '?') };
+};
+S.reply = function (W, a, ans) {
+  const p = people(W, a.p), v = W.villages.find(q => q.id === a.v); if (!p || !v || !alive(W, p)) return;
+  const i = { yes: 2, no: 3, none: 4 }[ans], text = ASKS[a.k][i]; p.told = p.told || {}; p.told[a.k] = ans; W.lastAct = W.year;
+  law(W, p, text, `${a.n} of ${v.name} asked "${a.q}" in year ${Math.floor(W.year)}. The answer was ${{ yes: 'yes', no: 'no', none: 'silence' }[ans]}.`, 'ask-' + a.k, { gloss: T.speak(p.lang, { s: 'hand', v: ans, o: a.k }) });
+  note(W, 'law', `${a.n} of ${v.name} climbed onto a roof and asked the sky: "${a.q}" ${{ yes: 'The sky said yes.', no: 'The sky said no.', none: 'The sky said nothing, at length.' }[ans]} It is written down: ${text}`, p, v);
+  p.mood = clamp(p.mood + { yes: .08, no: 0, none: -.05 }[ans], -1, 1);
+  if (a.k === 'stop' && ans === 'yes') p.mood = clamp(p.mood + .2, -1, 1);
+  // Two books, one author, two answers.
+  const q = W.peoples.find(o => o !== p && alive(W, o) && o.told && o.told[a.k] && o.told[a.k] !== ans && o.told[a.k] !== 'none' && ans !== 'none');
+  if (q) {
+    W.lies = (W.lies | 0) + 1;
+    note(W, 'schism', `Scholars of ${p.name} and ${q.name} have met and compared books. To the question "${a.q}" you told one of them yes and the other no. ${W.lies > 1 ? `This is the ${W.lies === 2 ? 'second' : W.lies === 3 ? 'third' : 'latest'} time. They have started a separate book for these.` : 'They checked the handwriting. It is the same.'}`, p, v, { title: 'The contradiction' });
+    if (chance(W, .55)) startWar(W, p, q, 'because you told them different things'); else { p.tech += .12; q.tech += .12; }
+  }
+};
+
+/* ---------- the idol ---------- */
+S.idolAlive = W => W.idol && !W.idol.dead ? W.idol : null;
+const height = i => i.size;
+function wake(W, p, v) {
+  const s = saint(W, p, v, 'carved the idol, and regrets it');
+  W.idol = { y: W.year, p: p.id, cell: v.cell, prev: v.cell, path: null, i: 0, hp: 4, size: 1, tame: 0, kills: 0, rest: 6, by: s.name };
+  W.idolN = (W.idolN | 0) + 1; W.lastIdol = W.year;
+  note(W, 'find', `${p.name} have spent thirty years carving ${p.god} out of a hill, from memory: one enormous thumb. ${s.name} added legs, for balance. This morning at ${v.name} it stood up.`, p, v, { title: W.idolN > 1 ? 'Another idol wakes' : 'The idol wakes' });
+}
+S.wakeIdol = (W) => { const v = live(W).slice().sort((a, b) => b.temple - a.temple || b.pop - a.pop)[0]; if (v && !S.idolAlive(W)) wake(W, people(W, v.p), v); };
+function idolStep(W) {
+  const d = S.idolAlive(W); if (!d) return; d.prev = d.cell;
+  if (W.h[d.cell] > 0) { W.tree[d.cell] = 0; W.dirty.add(d.cell); }
+  if (d.rest > 0) { d.rest -= S.STEP; return; }
+  if ((d.beat = (d.beat | 0) + 1) % 2) return;
+  if (!d.path) {
+    const L = live(W).filter(v => v.cell !== d.cell); if (!L.length) return;
+    const praying = d.tame && L.find(v => v.need), near = L.sort((a, b) => W.G.dot2(d.cell, b.cell) - W.G.dot2(d.cell, a.cell)).slice(0, 5), v = praying || pick(W, near);
+    d.path = W.G.path(d.cell, v.cell, c => W.h[c] > 0 ? 1 : 1.3, 2500); d.i = 0; if (!d.path) { d.rest = 3; return; }
+  }
+  d.cell = d.path[++d.i]; if (d.i < d.path.length - 1) return;
+  d.path = null; d.rest = d.tame ? 6 : 9; const v = live(W).find(q => q.cell === d.cell); if (!v) return; const p = people(W, v.p);
+  if (!d.tame) {
+    const lost = Math.ceil(v.pop * (.1 + R(W) * .12) * height(d)); v.pop = Math.max(6, v.pop - lost); d.kills += lost; v.temple = Math.max(0, v.temple - 1); v.dev = clamp(v.dev - .1); W.dirtyV = (W.dirtyV | 0) + 1; for (const [c] of W.G.ring(d.cell, 1)) { W.tree[c] = 0; W.scorch[c] = Math.max(W.scorch[c], .4); W.dirty.add(c); }
+    note(W, 'wrath', fresh(W, [`The idol sat down on ${v.name}. ${lost} people had been under it.`, `The idol came to ${v.name} and pressed the houses, one after another, as if expecting something to open. ${lost} dead.`, `${v.name} offered the idol soup. It put its whole self in the soup. ${lost} drowned, some in soup.`, `The idol walked through ${v.name}. It has no eyes. It apologised to nobody. ${lost} dead.`, `The idol leaned on ${v.name} to rest. ${lost} people were load-bearing.`, `At ${v.name} the idol tried to pick up a child, gently, and does not have the parts for it. It took the roofs off ${lost} homes trying.`, `${v.name} rang every bell to frighten the idol. It came to see what the bells were. ${lost} dead.`, `The idol left a print in ${v.name} the size of a lake. It is already filling. ${lost} missing.`]), p, v);
+  } else if (v.need) { const k = v.need; note(W, 'miracle', answered(W, v, p, k, false).replace(/It was not you\..*$/, 'It was the idol. It pointed at the sky until something happened.'), p, v); }
+  else if (chance(W, .4)) note(W, 'life', pick(W, [`The idol is minding the children of ${v.name}. It is very gentle for a building.`, `The idol has learned to wave at ${v.name}. It has only the one gesture.`, `${v.name} has knitted the idol a hat. It took two winters and most of the sheep.`]), p, v);
+}
+function idolTouched(W, k, cells) {
+  const d = S.idolAlive(W); if (!d) return; let b = -1; for (const c of cells) b = Math.max(b, W.G.dot2(c, d.cell)); if (Math.acos(clamp(b, -1, 1)) > .17) return;
+  const p = people(W, d.p);
+  if (k === 'mark') { if (!d.tame) { d.tame = 1; d.path = null; d.rest = 6; W.lastIdol = W.year; note(W, 'miracle', `The idol stopped with one foot in the air and looked at the sign. Then it knelt, which for a thumb is mostly bending. It has not hurt anyone since.`, p); } }
+  else if (k === 'fire') { d.hp--; d.path = null; d.rest = 2; if (d.hp <= 0) fell(W, d, `The idol burned down to the knuckle and fell. ${d.kills ? `It had killed ${d.kills}. ` : ''}It is a mountain now, with one very smooth side. Children slide down the nail.`); else note(W, 'wrath', ['', 'The idol is on fire and running. It is much faster than anyone had hoped.', 'The idol is badly burned. It has started to limp towards the light.', 'The idol was struck and turned round to see who did it. It looked straight up.'][d.hp] || 'The idol was struck.', p); }
+  else if (k === 'life') { d.size = Math.min(2.2, d.size + .35); note(W, 'miracle', `You fed the idol. It is ${d.size > 1.9 ? 'taller than the weather' : 'a third bigger'} now, and has grown some grass.`, p); }
+  else if (k === 'rain') { d.size = Math.max(.55, d.size - .2); d.rest = 3; note(W, 'miracle', `The idol was rained on for so long that it wrinkled. It is smaller, and seems embarrassed.`, p); }
+  else if (k === 'land' || k === 'sea') { d.path = null; d.rest = 9; note(W, 'miracle', k === 'sea' ? 'The sea opened under the idol. It turns out thumbs float.' : 'A hill came up under the idol. It is stuck on top, turning round and round.', p); }
+}
+function fell(W, d, text) { d.dead = W.year; W.lastIdol = W.year; for (const [c, r] of W.G.ring(d.cell, 3)) { W.h[c] = clamp(Math.max(W.h[c], .05) + (1 - r / 4) * .5, -1, .95); W.dirty.add(c); } for (const v of live(W)) if (v.cell === d.cell) { v.pop *= .7; } note(W, 'miracle', text, people(W, d.p)); }
+function idolYear(W, L, ps) {
+  const d = S.idolAlive(W);
+  if (d) { if (W.year - d.y > (d.tame ? 170 : 110)) fell(W, d, d.tame ? 'The idol lay down one evening and did not get up. They planted trees on it. Everyone agrees that it was only ever trying to be you.' : 'The idol has stopped. It ran out of whatever it was. Nobody goes near it for a year, and then somebody opens a cafe.'); return; }
+  if ((W.idolN | 0) < 4 && W.year - (W.lastIdol || 0) > 110) { const v = L.find(v => !v.dead && v.temple >= 3 && v.pop > 90 && people(W, v.p).tech >= 1.6); if (v && chance(W, .07)) wake(W, people(W, v.p), v); }
+}
+
+/* ---------- a glass of their own ---------- */
+function innerYear(W, L) {
+  if (W.inner) { const v = W.villages.find(q => q.id === W.inner.v); if (!v || v.dead) { const u = L.filter(q => !q.dead).sort((a, b) => b.pop - a.pop)[0]; if (u) { W.inner.v = u.id; W.dirtyV = (W.dirtyV | 0) + 1; note(W, 'life', `The glass has been carried to ${u.name} in a blanket. Whatever is in it did not stop.`, people(W, u.p), u); } } return; }
+  const v = L.filter(q => !q.dead && people(W, q.p).tech >= 5.2).sort((a, b) => b.pop - a.pop)[0];
+  if (v && !W.offline && chance(W, .12)) S.makeInner(W, v);
+}
+S.makeInner = (W, v) => {
+  const p = people(W, v.p), s = saint(W, p, v, 'made the little glass'); W.inner = { v: v.id, y: Math.floor(W.year), id: null, by: s.name }; W.dirtyV = (W.dirtyV | 0) + 1;
+  note(W, 'find', `${s.name} of ${v.name} has made a small glass, the size of a door. Something round is turning behind it. There are fires on it, very small. ${s.name} put a thumb on the glass and has not spoken since. You could look.`, p, v, { title: 'A glass of their own' });
+};
+S.createInner = function (G, W, seed) {
+  const v = W.villages.find(q => q.id === W.inner.v), p = people(W, v.p), C = S.create(G, seed);
+  C.depth = (W.depth | 0) + 1; C.parent = { name: W.name, town: v.name, people: p.name, by: W.inner.by }; C.dived = { ...C.acts }; C.divedAt = 0;
+  note(C, 'birth', `Far above them, in ${v.name}, ${p.name} are crowded round a glass, breathing on it. Above ${p.name} there is you. ${C.depth > 1 ? `That makes ${C.depth + 1} skies.` : 'That makes two skies.'} Nobody here has been told.`);
+  return C;
+};
+// What you did down there is felt one floor up.
+S.climb = function (W, C) {
+  const v = W.villages.find(q => q.id === W.inner?.v && !q.dead) || live(W)[0]; if (!v) return; const p = people(W, v.p), was = C.dived || {}, did = {}; let top = null, n = 0;
+  for (const k in C.acts) { did[k] = C.acts[k] - (was[k] || 0); n += did[k]; if (did[k] > 0 && (!top || did[k] > did[top])) top = k; }
+  const yrs = Math.min(40, Math.floor((C.year - (C.divedAt || 0)) / 10)); C.dived = { ...C.acts }; C.divedAt = C.year;
+  W.offline = true; for (let i = 0; i < yrs * 4; i++) S.step(W); W.offline = false; W.lastAct = W.year;
+  if (n) {
+    let c = v.cell; for (let i = 0; i < 3; i++) c = W.G.nb[c][i % W.G.nb[c].length];
+    if (top !== 'mark') for (let i = 0; i < 5; i++) S.brush(W, top, c); else for (const [q] of W.G.ring(c, 1)) S.brush(W, 'mark', q);
+    note(W, 'find', `They watched you through the little glass at ${v.name}. ${n === 1 ? 'One thing' : n + ' things'} happened to ${C.name}, mostly ${{ rain: 'rain', life: 'growing', fire: 'fire', land: 'hills', sea: 'drowning', mark: 'writing' }[top]}, and then the same thing happened here, outside the window. ${top === 'fire' || top === 'sea' ? 'They have put a cloth over the glass.' : 'They have stopped tapping on it for fun.'}`, p, v, { title: 'It came through' });
+    law(W, p, top === 'fire' || top === 'sea' ? 'What is done to the small is done to us.' : 'We are somebody\'s sky. Behave.', `Learned at the little glass in ${v.name}, year ${Math.floor(W.year)}.`, 'inner', { gloss: T.speak(p.lang, { s: 'we', v: 'be', o: 'sky' }) });
+  }
+  if (C.ending === 2 && !C.emerged) {
+    C.emerged = 1; const from = C.peoples.filter(q => alive(C, q)).sort((a, b) => b.tech - a.tech)[0]; let c = -1; for (const [q, d] of W.G.ring(v.cell, 12)) if (d > 4 && W.h[q] > .03 && W.h[q] < .45 && live(W).every(u => W.G.dot2(u.cell, q) < .989)) { c = q; break; }
+    if (from && c >= 0) { const q = addPeople(W, from.lang); Object.assign(q, { name: from.name, god: from.god, seen: true, mood: from.mood, tech: Math.max(0, p.tech - .5), glyph: from.glyph, laws: from.laws.slice(-6).map(l => ({ ...l, id: W.next++ })) }); const u = addVillage(W, q, c, 40);
+      note(W, 'find', `At dusk the little glass in ${v.name} opened from the inside. ${q.name}, of ${C.name}, climbed out one at a time, each no bigger than a spoon, and grew in the air like bread. They have founded ${u.name}. They keep looking at you. They say you are smaller than they expected.`, q, u, { title: 'They climbed out' }); }
+  }
+};
+// The phone was turned on its side.
+S.tilt = function (W, wide) {
+  W.tilts = (W.tilts | 0) + 1; const v = pick(W, live(W)), p = people(W, v.p);
+  if (W.tilts === 1) { note(W, 'wrath', `The sky fell onto its side. It is wide now. Every cup in ${v.name} slid off every table, and all the goats are in one corner.`, p, v); for (const q of W.peoples) if (q.seen && alive(W, q)) law(W, q, 'The sky has two shapes, tall and wide. Hold on to something.', `The first turning, year ${Math.floor(W.year)}.`, 'tilt', { gloss: T.speak(q.lang, { s: 'sky', v: 'turn' }) }); }
+  else if (W.tilts < 12) note(W, 'faith', wide ? `The sky has lain down again. ${v.name} have nailed the furniture to the floor and are quite smug.` : `The sky stood back up. In ${v.name} somebody clapped.`, p, v);
+};
+// Then something rains on you.
+S.youLearn = (W, r) => { W.you = { rite: r, y: Math.floor(W.year), n: 1 }; note(W, 'find', `Something above the hand has moved. It rained, and the hand had not done it. ${live(W)[0].name} watched the hand look up. "Oh," they said. "It has one too."`, people(W, live(W)[0].p), live(W)[0], { title: 'It has one too' }); };
 
 /* ---------- keeping ---------- */
 const ARR = ['h', 'wet', 'wet0', 'tree', 'scorch', 'etch'];

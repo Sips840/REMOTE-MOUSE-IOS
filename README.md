@@ -10,6 +10,11 @@ It is a web page with no server and no build step. It runs in Safari on an iPhon
 * **They study you.** The hour you play, the side of the screen you favour and how long you stay away all turn into doctrine. None of it leaves the phone.
 * **Your drawing becomes their holy sign.** Draw on the land with Sign and it is sewn on every banner.
 * **Whispers decay.** Tell a village something and it is misheard, written down, and copied badly for centuries.
+* **They ask you things.** Someone climbs onto a roof and puts a question to the sky. Your answer is scripture. Tell two peoples different things and their scholars will compare notes.
+* **They carve you.** Out of a hill, from memory, with legs. Then it stands up. Fire, rain, life, land, sea and your Sign all do something different to it.
+* **They sing.** Hymns are sung aloud in each people's own language, to a tune taken from the shape of your drawing.
+* **They make a glass of their own.** There is a world in it. You can go in, and what you do there comes back out. It goes down as far as you like.
+* **Turning the phone on its side** is a serious event.
 * **They speak.** Each people has its own consistent language. When a people splits, the sounds shift.
 * **Time passes without you.** A minute away is a year for them, up to 240 years.
 * **It ends somewhere.** Keep them alive for about 500 years (roughly twelve minutes at normal speed) to find out.
@@ -40,6 +45,6 @@ Then open `http://localhost:8000`. To put it on a phone, host the folder anywher
 ## Tests
 
     node test/sim.test.js            # fifteen whole histories, no screen
-    node test/shot.js out play       # real page, phone sized; also: book, glass
+    node test/shot.js out play       # real page, phone sized; also: book, glass, wild
 
 Fonts are Grenze Gotisch and Alegreya Sans (SIL OFL). three.js is MIT. Licences are in `vendor/`.

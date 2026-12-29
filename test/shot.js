@@ -1,4 +1,4 @@
-// node test/shot.js <outdir> [play|book|glass] : drives the real page in a phone-sized browser and takes pictures.
+// node test/shot.js <outdir> [play|book|glass|wild] : drives the real page in a phone-sized browser and takes pictures.
 const { chromium, devices } = require('playwright'), http = require('http'), fs = require('fs'), path = require('path');
 const root = path.join(__dirname, '..'), out = process.argv[2] || '.', part = process.argv[3] || 'all', on = k => part === 'all' || part === k, mime = { html: 'text/html', js: 'text/javascript', css: 'text/css', woff2: 'font/woff2', png: 'image/png', webmanifest: 'application/json' };
 const srv = http.createServer((q, r) => { const f = path.join(root, q.url === '/' ? 'index.html' : decodeURIComponent(q.url.split('?')[0])); fs.readFile(f, (e, d) => { r.writeHead(e ? 404 : 200, { 'content-type': mime[f.split('.').pop()] || 'text/plain' }); r.end(e ? '' : d); }); }).listen(0, async () => {
@@ -36,6 +36,23 @@ const srv = http.createServer((q, r) => { const f = path.join(root, q.url === '/
   await p.evaluate(() => { const { W } = T.debug; for (const q of W.peoples) q.tech = Math.max(q.tech, 5.1); T.debug.setSpeed(8); });
   for (let i = 0; i < 90; i++) { await p.evaluate(() => { const { W } = T.debug; for (const q of W.peoples) q.tech += .12; document.getElementById('find').hidden = true; }); await wait(450); if (i === 1) await shot('16-find'); if (await p.evaluate(() => T.debug.W.ending)) break; }
   await wait(4500); await shot('17-launch'); await p.waitForSelector('#glass:not([hidden])', { timeout: 60000 }); await wait(900); await shot('18-glass'); await p.tap('[data-a=try]'); await wait(500); await shot('19-reply'); await p.tap('[data-a=end]'); await wait(6000); await shot('20-after');
+  }
+  if (on('wild')) {
+  const need = (c, m) => { if (!c) errs.push(m); }, hush = () => p.evaluate(() => { document.getElementById('find').hidden = true; document.querySelector('#ask:not([hidden]) [data-r=no]')?.click(); });
+  const settled = f => p.waitForFunction(f, null, { timeout: 40000 });
+  await p.evaluate(() => { const { W } = T.debug, S = T.S; for (let i = 0; i < 900; i++) { S.step(W); if (i % 30 === 0) { const v = S.live(W).find(v => v.need) || S.live(W)[0], k = v.need || 'life'; S.brush(W, k, v.cell); S.gesture(W, { kind: k, cells: [v.cell], secs: 1, hour: 21, side: .8, glyph: null }); } } W.fresh.length = 0; W.lastAsk = W.year; W.idol = null; S.wakeIdol(W); if (!W.inner) S.makeInner(W, S.live(W)[0]); });
+  await wait(1200); await shot('21-find'); await p.evaluate(() => { const { W, P } = T.debug; P.look(W.idol.cell, 5); }); await wait(2600); await hush(); await wait(400); await shot('22-idol');
+  await p.evaluate(() => { const { W } = T.debug; T.S.gesture(W, { kind: 'mark', cells: [W.idol.cell], secs: 1, hour: 21, side: .8, glyph: [[.1, .9], [.5, .1], [.9, .9]] }); }); need(await p.evaluate(() => T.debug.W.idol.tame), 'idol not tamed'); await hush();
+  await p.evaluate(() => { const { W } = T.debug; let a = null; for (let i = 0; i < 400 && !a; i++) { W.lastAsk = -99; a = T.S.petition(W); } T.debug.ask(a); }); await wait(800); await shot('23-ask'); await p.tap('[data-r=yes]'); need(await p.evaluate(() => T.debug.W.log.some(e => /The sky said yes/.test(e.x))), 'answer lost');
+  await p.evaluate(() => { const { W, village } = T.debug; village(W.inner.v); }); await wait(900); await shot('24-glass-sheet'); const upper = await p.evaluate(() => T.debug.W.name); await p.tap('[data-do=hymn]'); await wait(300); await p.tap('[data-do=dive]'); await wait(700); await shot('25-dive');
+  await settled(() => T.debug.W.depth === 1 && !document.getElementById('foot').hidden && document.getElementById('dive').hidden); await wait(800); await shot('26-inside');
+  await p.reload(); await p.waitForSelector('#begin:not([hidden])', { timeout: 60000 }); await p.tap('#begin'); await wait(600); need(await p.evaluate(() => T.debug.W.depth === 1), 'inner world not kept');
+  await p.evaluate(() => { const { W, G } = T.debug, S = T.S, c = G.nb[S.live(W)[0].cell][0]; for (let i = 0; i < 5; i++) S.brush(W, 'fire', c); S.gesture(W, { kind: 'fire', cells: [c], secs: 1, hour: 21, side: .8 }); W.ending = 2; }); await hush(); await p.waitForSelector('#up:not([hidden])', { timeout: 20000 }); await p.tap('#up');
+  await settled(() => !T.debug.W.depth && !document.getElementById('foot').hidden && document.getElementById('dive').hidden); await wait(900); await shot('27-out'); need(await p.evaluate(u => T.debug.W.name === u && ['It came through', 'They climbed out'].every(t => T.debug.W.log.some(e => e.title === t)), upper), 'nothing came through');
+  await hush(); await p.evaluate(() => T.debug.shadow()); for (let i = 0; i < 20 && await p.evaluate(() => document.getElementById('above').hidden); i++) { await hush(); await wait(400); }
+  await wait(4300); await shot('28-above'); await p.waitForSelector('#glass:not([hidden])', { timeout: 30000 }); await shot('29-you'); await p.tap('[data-y^=avoid]'); await wait(300); await p.tap('[data-y=end]'); await wait(300); await hush(); await p.evaluate(() => T.debug.book('law')); await wait(500); await shot('30-your-law');
+  await p.tap('#close'); await p.tap('#worldBtn'); await wait(600); await shot('31-worlds'); need(await p.evaluate(() => /Inside a glass in/.test(document.getElementById('wl').textContent)), 'list does not show nesting');
+  await p.setViewportSize({ width: 852, height: 393 }); await p.tap('#close'); await p.setViewportSize({ width: 393, height: 800 }); await wait(900); await p.setViewportSize({ width: 852, height: 393 }); await wait(900); need(await p.evaluate(() => T.debug.W.tilts > 0), 'turning the phone did nothing');
   }
   console.log(errs.length ? 'ERRORS\n' + errs.join('\n') : 'no page errors'); await b.close(); srv.close(); process.exit(errs.length ? 1 : 0);
 });

@@ -90,6 +90,21 @@ T.makePlanet = function (canvas, G) {
   const rocket = new X.Group(); rocket.visible = false; scene.add(rocket);
   { const b = new X.Mesh(up(new X.CylinderGeometry(.016, .02, .08, 8), .04), flat({ color: 0xfff6ea })), n = new X.Mesh(up(new X.ConeGeometry(.016, .035, 8), .097), flat({ color: 0xff2f6e })), f = new X.Mesh(up(new X.ConeGeometry(.034, .03, 3), .012), flat({ color: 0xff2f6e })); rocket.add(b, n, f); }
 
+  /* the idol: a thumb the size of a mountain, with legs */
+  const idol = new X.Group(), idolIn = new X.Group(), legs = []; idol.visible = false; globe.add(idol); idol.add(idolIn);
+  {
+    const prof = [[.0, .0], [.046, .004], [.054, .03], [.05, .06], [.052, .085], [.056, .112], [.05, .138], [.034, .156], [.014, .165], [.0, .167]].map(p => new X.Vector2(...p)), g = new X.LatheGeometry(prof, 14), a = g.attributes.position;
+    for (let i = 0; i < a.count; i++) { const y = a.getY(i); a.setZ(i, a.getZ(i) * .84 - Math.pow(y / .167, 2) * .022); } // it leans back, as thumbs do
+    const skin = flat({ color: 0xf0a37c, emissive: 0x74402c }), body = new X.Mesh(g, skin), nail = new X.Mesh(new X.SphereGeometry(.034, 10, 8), flat({ color: 0xffeeda, emissive: 0x7a6656 })); body.position.y = .034; nail.scale.set(.92, 1.25, .34); nail.position.set(0, .156, .026); nail.rotation.x = -.2; idolIn.add(body, nail);
+    for (const y of [.082, .09, .118]) { const c = new X.Mesh(new X.TorusGeometry(.0515, .0016, 4, 18, 2.4), flat({ color: 0xc46a50 })); c.rotation.set(Math.PI / 2, 0, .37); c.scale.y = .84; c.position.set(0, y, -.002); idolIn.add(c); }
+    for (const s of [-1, 1]) { const l = new X.Group(), t = new X.Mesh(up(new X.CylinderGeometry(.011, .009, .042, 7), -.021), skin), f = new X.Mesh(new X.BoxGeometry(.02, .01, .034), flat({ color: PLUM })); f.position.set(0, -.042, .007); l.add(t, f); l.position.set(s * .024, .044, 0); idolIn.add(l); legs.push(l); }
+  }
+  const sash = new X.Mesh(new X.CylinderGeometry(.0535, .0545, .012, 14, 1, true), flat({ color: 0xffffff, side: X.DoubleSide })); sash.scale.z = .86; sash.position.y = .062; idolIn.add(sash);
+  const head = new X.Vector3(0, 0, 1);
+  /* the glass they made: a black slab with a world turning in it */
+  const slab = new X.Group(), pea = new X.Mesh(new X.IcosahedronGeometry(.0125, 2), flat({ color: 0x24b3b8, emissive: 0x0c5a60 })), halo = new X.Mesh(new X.PlaneGeometry(.034, .062), new X.MeshBasicMaterial({ color: 0xffb27a })); slab.visible = false; globe.add(slab);
+  { const s = new X.Mesh(new X.BoxGeometry(.041, .072, .005), flat({ color: 0x180a1a })), b = halo.clone(); halo.position.z = .0028; b.position.z = -.0028; b.rotation.y = Math.PI; const l = new X.Mesh(new X.IcosahedronGeometry(.0126, 1), flat({ color: 0xa8bf4a })); l.scale.set(.9, 1.02, .7); pea.add(l); slab.add(s, halo, b, pea); slab.scale.setScalar(1.25); }
+
   let W = null, zoom = 1, aim = 1, dpr = 1, w = 1, h = 1, treeDirty = true, treeAt = 0, vSeen = -1, spin = new X.Vector3(0, .02, 0), held = false, focus = null, cloudSeeds = [], time = 0, lift = 0;
   const treeCells = [];
 
@@ -138,7 +153,7 @@ T.makePlanet = function (canvas, G) {
     // One frame. f is how far we are into the next step of the simulation, for smooth walking.
     frame(dt, f) {
       if (!W) return; time += dt; zoom += (aim - zoom) * Math.min(1, dt * 7);
-      if (focus) { focus.t += dt; V.set(...cellDir(focus.c)).applyQuaternion(globe.quaternion); N.set(0, .1, 1).normalize(); Q.setFromUnitVectors(V, N); Q2.identity().slerp(Q, Math.min(1, dt * 4)); globe.quaternion.premultiply(Q2).normalize(); spin.set(0, 0, 0); if (focus.t > 1.6) focus = null; }
+      if (focus) { focus.t += dt; V.set(...cellDir(focus.c)).applyQuaternion(globe.quaternion); N.set(0, aim < 2.2 ? .1 : .02, 1).normalize(); Q.setFromUnitVectors(V, N); Q2.identity().slerp(Q, Math.min(1, dt * 4)); globe.quaternion.premultiply(Q2).normalize(); spin.set(0, 0, 0); if (focus.t > 1.6) focus = null; }
       else if (!held) { spin.multiplyScalar(Math.pow(.04, dt)); if (spin.length() < .0004) spin.set(0, zoom < 1.6 ? .045 * dt : 0, 0); P.turn(); }
       const D = P.dist(), z = 1.02 + (D - 1.02) / zoom; const lean = Math.min(1, Math.max(0, (zoom - 1.7) / 4.5)) * .95, far = z - 1; // Closer in, lean over so houses have walls.
       cam.position.set(0, -Math.sin(lean) * far, 1 + Math.cos(lean) * far); cam.lookAt(0, 0, 1);
@@ -167,6 +182,19 @@ T.makePlanet = function (canvas, G) {
         for (let i = 0; i < 12 && m < 320; i++) { const an = i / 12 * 6.283 + time * .5, e = [0, 1, 2].map(j => d[j] + (bx.getComponent(j) * Math.cos(an) + by.getComponent(j) * Math.sin(an)) * .046); place(folk, m, e, elev(W.h[v.cell]) + Math.max(0, Math.sin(time * 6 + i * 1.3)) * .007, 1.35); folk.setColorAt(m++, cA); }
       }
       for (; rn < 6; rn++) rings[rn].visible = false;
+      const d = S.idolAlive(W); idol.visible = !!d;
+      if (d) {
+        const go = d.prev !== d.cell, A = cellDir(d.prev), B = cellDir(d.cell), q = [0, 1, 2].map(i => A[i] * (1 - f) + B[i] * f), hh = Math.max(-.14, W.h[d.prev] * (1 - f) + W.h[d.cell] * f); N.set(...q).normalize();
+        if (go) { V.set(B[0] - A[0], B[1] - A[1], B[2] - A[2]); head.lerp(V.normalize(), Math.min(1, dt * 4)); }
+        head.addScaledVector(N, -head.dot(N)).normalize(); if (!(head.lengthSq() > .5)) head.set(N.y, N.z, N.x).cross(N).normalize();
+        V.copy(N).cross(head); M.makeBasis(V, N, head); idol.quaternion.setFromRotationMatrix(M); idol.position.copy(N).multiplyScalar((hh > 0 ? elev(hh) : 1 + hh * .3) - .002); idol.scale.setScalar(d.size * 1.15);
+        const st = time * (d.hp < 3 ? 9 : 5), k = go || d.rest <= 0 ? 1 : .12; legs[0].rotation.x = Math.sin(st) * .7 * k; legs[1].rotation.x = -Math.sin(st) * .7 * k; idolIn.position.y = Math.abs(Math.cos(st)) * .006 * k; idolIn.rotation.z = Math.sin(st) * .07 * k; idolIn.rotation.x = d.tame && !go ? .28 + Math.sin(time * 1.4) * .05 : 0;
+        const p = S.people(W, d.p); if (p) sash.material.color.set(colour(p.c));
+        if (d.hp < 4 && P.sw % 5 === 0) emit(N.toArray(), 1.1 + Math.random() * .1, .1, 1, Math.random() < .5 ? '#ff5a1f' : '#3a2630', 7, .06, .03);
+        if (go && P.sw % 7 === 0) emit(N.toArray(), elev(Math.max(0, hh)), .03, .7, hh > 0 ? '#e9b45f' : '#d8fbf6', 6, .06, .1);
+      }
+      const iv = W.inner && W.villages.find(v => v.id === W.inner.v && !v.dead); slab.visible = !!iv;
+      if (iv) { N.set(...cellDir(iv.cell)); slab.position.copy(N).multiplyScalar(elev(Math.max(0, W.h[iv.cell])) + iv.temple * .0125 + .09 + Math.sin(time * 1.3) * .004); slab.quaternion.setFromUnitVectors(U, N).multiply(Q2.setFromAxisAngle(U, time * .5)); pea.rotation.y = time * 1.7; }
       folk.count = m; boats.count = sails.count = bn; for (const q of [folk, sails, boats]) { q.instanceMatrix.needsUpdate = true; if (q.instanceColor) q.instanceColor.needsUpdate = true; }
       /* smouldering */
       if (P.sw % 4 === 0) { const c = Math.floor(Math.random() * G.n); for (let i = 0; i < 260; i++) { const q = (c + i * 37) % G.n; if (W.scorch[q] > .55 && W.h[q] > 0) { emit(cellDir(q), elev(W.h[q]), .05, 1.4, Math.random() < .5 ? '#ff5a1f' : '#6b4a52', 5, .03, .03); break; } } }

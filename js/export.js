@@ -14,6 +14,7 @@ E.book = W => {
     b.push(['p', p.seen ? `They speak of ${S.godName(p)}, who is ${S.moodWord(p.mood)}.${p.parent ? ` They parted from ${S.people(W, p.parent)?.name} in year ${Math.floor(p.born)}.` : ''}` : 'They never noticed the sky.']);
     p.laws.forEach((l, i) => { b.push(['law', `${i + 1}. ${l.text}`]); b.push(['note', `${l.gloss} ${l.why}${l.spoken && l.spoken !== l.text ? ` What was actually said: "${l.spoken}"` : ''}`]); });
   }
+  if (W.you) { b.push(['h1', 'You'], ['p', 'You speak of something above, which has not given its name.'], ['law', `1. ${T.yourLaw(W)}`], ['note', T.yourProof(W)]); }
   if (W.finds.length) { b.push(['h1', 'What the astronomers found']); for (const f of W.finds) { b.push(['law', `${f.title} (year ${f.y})`]); b.push(['p', f.x]); } }
   b.push(['h1', 'The chronicle']);
   let c = -1; for (const e of W.log) { const q = Math.floor(e.y / 100); if (q !== c) { c = q; b.push(['h2', `Years ${q * 100} to ${q * 100 + 99}`]); } b.push(['p', `${e.y}. ${e.x}`]); }

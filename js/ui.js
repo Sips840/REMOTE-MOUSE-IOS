@@ -46,7 +46,7 @@ async function openWorld(id) {
   if (!text) throw Error('That world is missing.');
   await breath(); const w = S.unpack(text, G); meta = m; adopt(w); progress(1, 'Awake');
 }
-function adopt(w) { W = w; W.fresh.length = 0; P.setWorld(W); undoData = null; $('undo').hidden = true; crack(W.ending === 2); hud(); }
+function adopt(w) { W = w; asking = null; $('ask').hidden = true; shadowIn = againIn = -1; W.fresh.length = 0; P.setWorld(W); undoData = null; $('undo').hidden = true; crack(W.ending === 2); hud(); }
 
 // Live through the time that passed while nobody was looking.
 async function catchUp(ms) {
@@ -64,7 +64,7 @@ function gone(r) {
 }
 
 /* ---------- the hud ---------- */
-function hud() { if (!W) return; const p = Math.max(...W.peoples.filter(p => S.alive(W, p)).map(p => p.tech), 0); $('wName').textContent = W.name; $('wYear').textContent = `Year ${Math.floor(W.year)}, ${S.AGES[Math.min(8, Math.floor(p))]}`; }
+function hud() { if (!W) return; const p = Math.max(...W.peoples.filter(p => S.alive(W, p)).map(p => p.tech), 0); $('wName').textContent = W.name; $('wYear').textContent = `Year ${Math.floor(W.year)}, ${S.AGES[Math.min(8, Math.floor(p))]}`; $('up').hidden = !W.parent || !!asking || !$('find').hidden; if (W.parent) $('up').textContent = `Climb out to ${W.parent.name}`; }
 function say(html) { $('ticker').innerHTML = `<span>${html}</span>`; }
 const HINTS = ['Drag to turn the world. Pinch to come closer.', 'Choose Rain, then hold your thumb on the land.', 'Tap a village to meet them. You can whisper to them too.'];
 function hint() { const h = W.hint | 0; if (h < HINTS.length) { say(HINTS[h]); } }
@@ -73,8 +73,18 @@ const WEIGHT = { find: 9, schism: 7, wrath: 7, age: 6, law: 6, war: 6, death: 6,
 function news(dt) {
   if (W.fresh.length) { for (const e of W.fresh) { if (e.t === 'find') banner(e); else flow.q.push(e); } W.fresh.length = 0; flow.q.sort((a, b) => (WEIGHT[b.t] - WEIGHT[a.t]) || a.i - b.i); flow.q.length = Math.min(flow.q.length, 4); }
   flow.t -= dt; if (flow.t > 0 || !flow.q.length) return;
-  const e = flow.q.shift(); say(`<i>${e.y}.</i>&nbsp;`.replace('&nbsp;', ' ') + esc(e.x)); $('ticker').dataset.c = e.c; flow.t = Math.min(6.5, 2 + e.x.length / 34); audio.event(e.t);
+  const e = flow.q.shift(); say(`<i>${e.y}.</i>&nbsp;`.replace('&nbsp;', ' ') + esc(e.x)); $('ticker').dataset.c = e.c; flow.t = Math.min(6.5, 2 + e.x.length / 34); audio.event(e.t, e.t === 'prayer' && e.p ? hymn(S.people(W, e.p), 1) : null);
 }
+/* ---------- song ---------- */
+function hymn(p, lines = 3) { const g = p.laws.map(l => l.gloss).filter(Boolean), n = Math.min(lines, g.length), w = n ? Array.from({ length: n }, (_, i) => g[Math.floor(i * g.length / n)]).join(' ') : ['hand', 'sky', 'rain'].map(x => T.word(p.lang, x)).join(' '); return { text: w, words: w.replace(/[.?]/g, ''), notes: audio.tune(p.glyph, lines > 1 ? 16 : 6) }; }
+T.yourLaw = w => `To bring rain, ${w.you.rite}.`;
+T.yourProof = w => `It worked in year ${w.you.y}, and ${w.you.n > 1 ? `${w.you.n - 1} time${w.you.n > 2 ? 's' : ''}` : 'not once'} since.`;
+/* ---------- questions from below ---------- */
+let asking = null, askT = 0, askAt = 0; const ASKFOR = 34;
+function ask(a) { asking = a; askT = ASKFOR; const v = W.villages.find(v => v.id === a.v); $('askWho').textContent = `${a.n}, on a roof in ${v.name}, wants to know`; $('askQ').textContent = a.q; $('askG').textContent = a.gloss; $('ask').hidden = false; $('praying').hidden = true; audio.sing(a.gloss.replace('?', ''), [3, 5, 7, 12], .05, .6); P.look(v.cell, Math.max(1.6, P.zoom)); hud(); }
+function reply(r) { if (!asking) return; const a = asking; asking = null; $('ask').hidden = true; S.reply(W, a, r); flow.t = 0; flow.q.length = 0; save(); hud(); }
+$('ask').onclick = e => { const r = e.target.dataset.r; if (r) reply(r); };
+const quiet = () => !cinema && !busy && sheet === null && !act && $('find').hidden && $('ask').hidden && !ptr.size;
 let findT = 0;
 function banner(e) { $('find').firstElementChild.textContent = e.title || 'A discovery'; $('find').lastElementChild.textContent = e.x; $('find').hidden = false; $('find').dataset.c = e.c; clearTimeout(findT); findT = setTimeout(() => $('find').hidden = true, 6000 + e.x.length * 42); audio.event('find'); save(); }
 $('find').onclick = () => { $('find').hidden = true; clearTimeout(findT); };
@@ -84,15 +94,16 @@ const pinEls = new Map();
 function pins() {
   const want = []; if (!cinema) for (const v of W.villages) { if (v.dead) continue; const need = v.need; if (!need && P.zoom < 1.9) continue; const s = P.screen(v.cell, need ? 1.11 : 1.05); if (s.vis < (need ? .3 : .55)) continue; want.push([v, s, need]); }
   want.sort((a, b) => !!b[2] - !!a[2] || b[1].vis - a[1].vis); const seen = new Set(), used = [], H = innerHeight;
-  for (const [v, s, need] of want) {
+  if (!cinema && sheet === null) { const extra = [], d = S.idolAlive(W), iv = W.inner && W.villages.find(v => v.id === W.inner.v && !v.dead); if (d) extra.push([{ id: 'idol', name: d.tame ? 'The idol, tamed' : d.hp < 4 ? 'The idol, burning' : 'The idol', go: idolTip }, P.screen(d.cell, 1.13), 0, 'idol']); if (iv) extra.push([{ id: 'glass', name: 'Look into their glass', go: () => village(iv.id) }, P.screen(iv.cell, 1.17), 0, 'glass']); want.unshift(...extra.filter(x => x[1].vis > .35)); }
+  for (const [v, s, need, cls] of want) {
     if (seen.size > 9) break; if (s.y < (s.x < 230 ? 150 : 90) || s.y > H - 170 || s.x < 10 || s.x > innerWidth - 20) continue;
     if (used.some(([x, y]) => Math.abs(x - s.x) < 110 && Math.abs(y - s.y) < 30)) continue; used.push([s.x, s.y]); seen.add(v.id);
-    let b = pinEls.get(v.id); if (!b) { b = document.createElement('button'); b.onclick = () => village(v.id); $('pins').append(b); pinEls.set(v.id, b); }
-    const t = need ? `${v.name} asks for ${S.NEEDS[need].ask}` : v.name; if (b.textContent !== t) { b.textContent = t; b.className = need ? '' : 'name'; b._w = 0; }
-    b._w = b._w || b.offsetWidth; b.style.transform = `translate(${Math.round(Math.min(innerWidth - b._w - 8, Math.max(8, need ? s.x : s.x - b._w / 2)))}px,${Math.round(s.y - 34)}px)`;
+    let b = pinEls.get(v.id); if (!b) { b = document.createElement('button'); b.onclick = v.go || (() => village(v.id)); $('pins').append(b); pinEls.set(v.id, b); }
+    const t = need ? `${v.name} asks for ${S.NEEDS[need].ask}` : v.name; if (b.textContent !== t) { b.textContent = t; b.className = cls || (need ? '' : 'name'); b._w = 0; }
+    b._w = b._w || b.offsetWidth; b.style.transform = `translate(${Math.round(Math.min(innerWidth - b._w - 8, Math.max(8, need || cls ? s.x : s.x - b._w / 2)))}px,${Math.round(s.y - 34)}px)`;
   }
   for (const [id, b] of pinEls) if (!seen.has(id)) { b.remove(); pinEls.delete(id); }
-  const pr = W.villages.filter(v => !v.dead && v.need), off = pr.filter(v => !seen.has(v.id)), q = $('praying'); q.hidden = !off.length || !$('find').hidden || cinema; if (off.length) { const t = off.length === 1 ? `${off[0].name} is praying` : `${off.length} towns are praying`; if (q.textContent !== t) q.textContent = t; q.dataset.id = off[0].id; }
+  const pr = W.villages.filter(v => !v.dead && v.need), off = pr.filter(v => !seen.has(v.id)), q = $('praying'); q.hidden = !off.length || !$('find').hidden || !!asking || cinema; if (off.length) { const t = off.length === 1 ? `${off[0].name} is praying` : `${off.length} towns are praying`; if (q.textContent !== t) q.textContent = t; q.dataset.id = off[0].id; }
 }
 $('praying').onclick = () => { const v = W.villages.find(v => v.id === +$('praying').dataset.id); if (v) P.look(v.cell, Math.max(1.5, P.zoom)); };
 
@@ -126,6 +137,7 @@ cv.addEventListener('wheel', e => { e.preventDefault(); if (running) P.zoom *= M
 for (const t of ['gesturestart', 'gesturechange', 'dblclick', 'contextmenu']) document.addEventListener(t, e => { if (!e.target.closest?.('#sheetBody')) e.preventDefault(); }, { passive: false });
 function hinted(n) { if ((W.hint | 0) === n) { W.hint = n + 1; setTimeout(() => W && running && hint(), 900); } }
 
+function idolTip() { const d = S.idolAlive(W); if (!d) return; P.look(d.cell, Math.max(3, P.zoom)); say(esc(d.tame ? 'It kneels when you look at it. It will help whoever is praying, as best a thumb can.' : `It has killed ${d.kills}. Fire hurts it. Rain shrinks it. Life feeds it. It was carved to look like you, so it might respect your Sign.`)); flow.t = 9; }
 function begin() { act.begun = true; act.snap = { text: S.pack(W, true), log: W.log.slice(), kind: act.kind }; if (act.kind === 'mark') act.pts.push([tap?.x ?? 0, tap?.y ?? 0]); }
 function brush() { act.n++; act.cells.add(act.c); S.brush(W, act.kind, act.c, act.kind === 'fire' ? 1 : 1.1); P.fx(act.kind, act.c); audio.act(act.kind); if (W.ending === 0) W.touched = 1; }
 function stroke(a, b) { if (!act.begun) begin(); let c = a, g = 60; while (c !== b && g--) { let m = c, d = G.dot2(c, b); for (const n of G.nb[c]) if (G.dot2(n, b) > d) { d = G.dot2(n, b); m = n; } if (m === c) break; c = m; act.cells.add(c); S.brush(W, 'mark', c); P.fx('mark', c); } act.n++; }
@@ -140,7 +152,7 @@ function finish() {
 }
 $('undo').onclick = () => {
   if (!undoData) return; const u = undoData; undoData = null; $('undo').hidden = true;
-  try { const o = JSON.parse(u.text); o.log = u.log; const keep = W.undos; const w = S.unpack(JSON.stringify(o), G); w.undos = keep; w.hint = W.hint; flow.q.length = 0; W = w; P.setWorld(W); S.dejaVu(W, u.kind); flow.t = 0; hud(); save(); toast('Taken back. Mostly.'); } catch (e) { fail('That could not be undone.', e); }
+  try { const o = JSON.parse(u.text); o.log = u.log; const keep = W.undos; const w = S.unpack(JSON.stringify(o), G); w.undos = keep; w.hint = W.hint; flow.q.length = 0; W = w; asking = null; $('ask').hidden = true; P.setWorld(W); S.dejaVu(W, u.kind); flow.t = 0; hud(); save(); toast('Taken back. Mostly.'); } catch (e) { fail('That could not be undone.', e); }
 };
 
 /* ---------- sheets ---------- */
@@ -153,7 +165,7 @@ addEventListener('keydown', e => { if (e.key === 'Escape') close(); if (e.key ==
 
 const evRow = e => `<button class="ev ${e.t}" data-c="${e.c}"><time>${e.y}</time><span>${esc(e.x)}</span></button>`;
 function flags(root) { for (const c of root.querySelectorAll('canvas[data-p]')) { const p = S.people(W, +c.dataset.p); c.width = 144; c.height = 104; const x = c.getContext('2d'); x.fillStyle = S.COLOURS[p.c % 8]; x.fillRect(0, 0, 144, 104); T.drawGlyph(x, p.glyph || [[.5, 0], [.5, 1]], 32, 12, 80, ['#f2b705', '#e8eef0', '#e77fa8'].includes(S.COLOURS[p.c % 8]) ? '#3b1838' : '#fff6ea', 11); } }
-const people = p => `<div class="folk"><canvas data-p="${p.id}" role="img" aria-label="Their banner"></canvas><div><h3>${esc(cap(p.name))}</h3><p>${p.seen ? `They speak of ${esc(S.godName(p))}. It is ${S.moodWord(p.mood)}.` : 'They have not noticed the sky.'}</p></div></div>`;
+const people = p => `<div class="folk"><canvas data-p="${p.id}" role="img" aria-label="Their banner"></canvas><div><h3>${esc(cap(p.name))}</h3><p>${p.seen ? `They speak of ${esc(S.godName(p))}. It is ${S.moodWord(p.mood)}.` : 'They have not noticed the sky.'}</p></div></div>${p.seen && S.alive(W, p) ? `<div class="row" style="margin:0 0 6px"><button class="btn" data-do="hymn" data-p="${p.id}">Hear their hymn</button></div>` : ''}`;
 
 let whisperTo = null;
 function village(id, prefill = '') {
@@ -161,6 +173,7 @@ function village(id, prefill = '') {
   P.look(v.cell, Math.max(1.6, P.zoom)); P.lift = .18;
   const temple = ['No temple', 'A leaning stone', 'A small shrine', 'A stepped temple', 'A great temple', 'A temple that blocks the sun'][v.temple];
   open(v.name, `${v.dead ? '<p class="empty">Nobody lives here now.</p>' : `<div class="facts"><div><b>${num(v.pop)}</b>souls</div><div><b>${Math.floor(W.year - v.born)}</b>years old</div></div><p style="margin:0 0 4px">They are ${esc(S.RITES[v.doing][0].replace(/,$/, ''))}. ${temple}.</p>
+    ${W.inner?.v === v.id ? `<h4>The glass of ${esc(W.inner.by)}</h4><p style="margin:0">${W.inner.name ? `Behind it is ${esc(W.inner.name)}, which you have visited.` : 'It is about the size of a door. Something round is turning behind it. There are fires on it, very small.'}</p><div class="row"><button class="btn hot" data-do="dive">${W.inner.name ? 'Go back in' : 'Press your thumb to it'}</button></div>` : ''}
     ${v.need ? `<p><b>They are asking for ${S.NEEDS[v.need].ask}.</b> They have waited ${Math.max(1, Math.round(W.year - v.needAt))} year${W.year - v.needAt < 1.5 ? '' : 's'}.</p><div class="row"><button class="btn hot" data-do="answer" data-k="${v.need}">Answer with ${cap(TOOLS.find(t => t[0] === v.need)[1])}</button></div>` : ''}
     <h4>Whisper to them</h4><div class="row"><input id="whisper" maxlength="90" placeholder="Be kind to strangers" value="${esc(draft)}" aria-label="Your words" autocomplete="off" enterkeyhint="send"><button class="btn main" data-do="whisper">Whisper</button></div><p class="note">Someone will hear you, more or less. It becomes law, and it will not survive the centuries unchanged.</p>`}
     ${people(p)}<h4>What they remember</h4>${hist.map(evRow).join('') || '<p class="empty">Nothing has happened to them yet.</p>'}`, '', false, () => { P.lift = 0; });
@@ -183,7 +196,7 @@ function fillBook() {
     let c = null, h = ''; for (const e of all.slice(0, page)) { const k = Math.floor(e.y / 100); if (k !== c) { c = k; h += `<div class="century">${k ? `Years ${k * 100} to ${k * 100 + 99}` : 'The first hundred years'}</div>`; } h += evRow(e); }
     el.innerHTML = (h || `<p class="empty">Nothing in the chronicle matches. ${s ? 'Try a name, a word like goat, or a year.' : 'Give them something to write about.'}</p>`) + (all.length > page ? `<div class="row"><button class="btn" data-do="more">Show older (${all.length - page})</button></div>` : '') + exp;
   } else if (tab === 'law') {
-    el.innerHTML = ps.filter(p => p.laws.length).map(p => people(p) + p.laws.map(l => `<div class="law"><b>${esc(l.text)}</b><em lang="x-made-up">${esc(l.gloss)}</em><small>${esc(l.why)}</small>${l.spoken ? `<details><summary>What you actually said</summary><p style="margin:0 0 6px">${esc(l.spoken)}</p><ol>${l.revs.map(r => `<li>${esc(r.x)} (year ${r.y})</li>`).join('')}</ol>${S.live(W).some(v => v.p === p.id) ? `<button class="btn" data-do="correct" data-p="${p.id}" data-l="${l.id}">Correct them</button>` : ''}</details>` : ''}</div>`).join('')).join('') || '<p class="empty">No laws yet. They need something to misunderstand first.</p>';
+    el.innerHTML = (W.you ? `<div class="folk"><div><h3>You</h3><p>You speak of something above. It has not given its name.</p></div></div><div class="law"><b>${esc(T.yourLaw(W))}</b><small>${T.yourProof(W)}</small></div>` : '') + ps.filter(p => p.laws.length).map(p => people(p) + p.laws.map(l => `<div class="law"><b>${esc(l.text)}</b><em lang="x-made-up">${esc(l.gloss)}</em><small>${esc(l.why)}</small>${l.spoken ? `<details><summary>What you actually said</summary><p style="margin:0 0 6px">${esc(l.spoken)}</p><ol>${l.revs.map(r => `<li>${esc(r.x)} (year ${r.y})</li>`).join('')}</ol>${S.live(W).some(v => v.p === p.id) ? `<button class="btn" data-do="correct" data-p="${p.id}" data-l="${l.id}">Correct them</button>` : ''}</details>` : ''}</div>`).join('')).join('') || '<p class="empty">No laws yet. They need something to misunderstand first.</p>';
     if (W.log.length) el.innerHTML += exp;
   } else if (tab === 'people') {
     el.innerHTML = `<div class="facts"><div><b>${num(S.pop(W))}</b>alive now</div><div><b>${W.prayersHeard} of ${W.prayersHeard + W.prayersMissed}</b>prayers answered</div><div><b>${num(W.toll.saved)}</b>saved by you</div><div><b>${num(W.toll.fire + W.toll.sea)}</b>lost to you</div></div>` + ps.map(p => { const vs = S.live(W).filter(v => v.p === p.id).sort((a, b) => b.pop - a.pop); return people(p) + `<p style="margin:0 0 6px">${vs.length ? `${num(S.pop(W, p))} people. ${S.AGES[Math.min(8, Math.floor(p.tech))]}.` : 'All gone.'}${p.parent ? ` Split from ${esc(S.people(W, p.parent).name)} in year ${Math.floor(p.born)}.` : ''}</p><div class="row">${vs.slice(0, 12).map(v => `<button class="btn" data-v="${v.id}">${esc(v.name)}</button>`).join('')}</div>`; }).join('') + (W.saints.length ? '<h4>Remembered by name</h4>' + W.saints.slice(-60).reverse().map(s => `<div class="ev"><time>${s.y}</time><span>${esc(s.name)} of ${esc(s.vn)} ${esc(s.deed)}, aged ${s.age}.</span></div>`).join('') : '');
@@ -216,7 +229,7 @@ async function worlds() {
 const when = t => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
 function worldsList(s) {
   s = s.trim().toLowerCase(); const a = shelf.filter(m => !s || (m.name + ' ' + when(m.created) + ' ' + when(m.updated)).toLowerCase().includes(s));
-  $('wl').innerHTML = (a.map(m => `<div class="world"><h3>${esc(m.name)}</h3><p>Year ${m.year}, ${num(m.pop || 0)} people. Last watched ${when(m.updated)}.</p><div class="row">${m.id === meta?.id ? '<button class="btn main" data-do="close">Keep watching</button>' : `<button class="btn main" data-w="open" data-id="${m.id}">Open</button>`}<button class="btn" data-w="rename" data-id="${m.id}">Rename</button><button class="btn" data-w="backup" data-id="${m.id}">Backup file</button><button class="btn bad" data-w="del" data-id="${m.id}">Delete</button></div></div>`).join('') || '<p class="empty">No world by that name.</p>') +
+  $('wl').innerHTML = (a.map(m => `<div class="world"><h3>${esc(m.name)}</h3><p>${m.within ? `Inside a glass in ${esc(m.within)}. ` : ''}Year ${m.year}, ${num(m.pop || 0)} people. Last watched ${when(m.updated)}.</p><div class="row">${m.id === meta?.id ? '<button class="btn main" data-do="close">Keep watching</button>' : `<button class="btn main" data-w="open" data-id="${m.id}">Open</button>`}<button class="btn" data-w="rename" data-id="${m.id}">Rename</button><button class="btn" data-w="backup" data-id="${m.id}">Backup file</button><button class="btn bad" data-w="del" data-id="${m.id}">Delete</button></div></div>`).join('') || '<p class="empty">No world by that name.</p>') +
     `<h4>Begin another</h4><div class="row"><input id="newName" maxlength="24" placeholder="Name it, or let them" aria-label="Name for a new world" autocomplete="off"><button class="btn main" data-do="new">New world</button></div><div class="row"><button class="btn" data-do="restore">Restore from a backup</button><button class="btn" data-do="sound">${audio.on ? 'Turn sound off' : 'Turn sound on'}</button></div><p class="note">${store.durable ? 'Worlds are kept on this device only and saved as you go. A backup file moves one to another phone.' : 'This browser is refusing to keep data, so worlds will vanish when you close the page. Make a backup file first.'}</p>`;
 }
 async function swap(f, name) { close(); running = false; $('top').hidden = $('foot').hidden = true; $('begin').hidden = $('other').hidden = true; $('introText').textContent = ''; $('intro').hidden = false; $('find').hidden = true; flow.q.length = 0; try { await f(); enter(); } catch (e) { fail('That world could not be opened.', e); busy = false; if (W) enter(); else ready(); } }
@@ -225,6 +238,8 @@ $('sheetBody').addEventListener('click', async e => {
   if (d.ex) return exportAs(d.ex, b);
   if (d.v) return village(+d.v);
   if (d.c !== undefined) { if (+d.c >= 0) { close(); P.look(+d.c, Math.max(1.7, P.zoom)); } return; }
+  if (d.do === 'hymn') { audio.start(); if (!audio.on) return toast('Sound is off. Turn it on from the list of worlds.'); const h = hymn(S.people(W, +d.p)), s = audio.sing(h.words, h.notes); b.disabled = true; b.textContent = 'Singing'; toast(h.text, null, null, Math.max(3500, s * 1000)); setTimeout(() => { if (b.isConnected) { b.disabled = false; b.textContent = 'Hear their hymn'; } }, Math.max(1200, s * 1000)); return; }
+  if (d.do === 'dive') return dive();
   if (d.do === 'close') close();
   if (d.do === 'book') book('chronicle');
   if (d.do === 'more') { page += 120; fillBook(); }
@@ -258,8 +273,7 @@ function shatter() {
   const s = $('crack'); s.innerHTML = c + `<g transform="translate(200 204) scale(.42) translate(-201 -204)"><path class="h" style="opacity:0" d="${HAND}"/></g>`; s.setAttribute('class', ''); s.removeAttribute('hidden');
 }
 function ascent(p, v) {
-  close(); cinema = true; $('top').hidden = $('foot').hidden = true; clearTimeout(findT); findT = setTimeout(() => $('find').hidden = true, 5200); act = null; P.held = false;
-  const wait = s => new Promise(r => setTimeout(r, s * 1000));
+  close(); $('up').hidden = $('ask').hidden = true; asking = null; cinema = true; $('top').hidden = $('foot').hidden = true; clearTimeout(findT); findT = setTimeout(() => $('find').hidden = true, 5200); act = null; P.held = false;
   P.launch(v, async () => {
     shatter(); audio.impact(); if (!calm) { document.body.classList.add('shake'); setTimeout(() => document.body.classList.remove('shake'), 600); }
     await wait(2.4); $('crack').querySelector('.h').style.opacity = 1; audio.tone(12, 0, 3, .1); await wait(2.8);
@@ -278,6 +292,54 @@ function gift(v) {
   for (let i = 0; i < g.length - 1; i++) for (let t = 0; t <= 1; t += .04) { const a = (g[i][0] + (g[i + 1][0] - g[i][0]) * t - .5) * .8, b = (.5 - g[i][1] - (g[i + 1][1] - g[i][1]) * t) * .8, q = [0, 1, 2].map(k => n[k] + r[k] * a + u[k] * b), m = Math.hypot(...q); c = G.nearest(q[0] / m, q[1] / m, q[2] / m, c); W.etch[c] = 2; W.dirty.add(c); }
 }
 
+/* ---------- down into the glass, and up again ---------- */
+const wait = s => new Promise(r => setTimeout(r, s * 1000));
+async function curtain(down) { const d = $('dive'); d.hidden = false; void d.offsetWidth; audio.dive(down); if (!calm) { d.classList.add('full'); await wait(.95); } }
+async function lift() { const d = $('dive'); d.classList.remove('full'); await wait(calm ? 0 : .9); d.hidden = true; }
+async function dive() {
+  const v = W.villages.find(v => v.id === W.inner?.v); if (!v || cinema) return;
+  close(); cinema = true; P.look(v.cell, 8); await wait(calm ? .2 : 1.1); await curtain(true);
+  const up = W; let made = null;
+  await swap(async () => {
+    $('introText').textContent = 'Leaning closer'; await save(); const upMeta = meta; let ok = false;
+    if (up.inner.id) { try { await openWorld(up.inner.id); ok = true; } catch { up.inner.id = null; } }
+    if (!ok) {
+      busy = true; progress(.3, 'Something is turning behind the glass'); await breath(); made = S.createInner(G, up, Math.floor(Math.random() * 4294967295)); made.hint = 3; up.inner.id = uid(); up.inner.name = made.name;
+      await store.put({ ...upMeta, updated: Date.now() }, S.pack(up)); meta = { id: up.inner.id, created: Date.now(), parent: upMeta.id, within: up.name }; adopt(made); busy = false;
+    }
+    W.parent.id = upMeta.id;
+  });
+  busy = false; cinema = false; P.zoom = 1; await save(); lift();
+  if (W !== up) { say(esc(made ? `This is ${W.name}. It is inside ${W.parent.name}. They can all see you.` : `${W.name} again. The faces above it shuffle back to make room for you.`)); flow.t = 6; }
+}
+$('up').onclick = async () => {
+  if (cinema || busy || !W.parent) return; cinema = true; const C = W, id = C.parent.id, list = await store.list().catch(() => []);
+  if (!list.some(m => m.id === id)) { cinema = false; C.parent = null; hud(); save(); return toast('The world above this one is gone. This one has not been told.'); }
+  close(); await curtain(false);
+  await swap(async () => { $('introText').textContent = 'Climbing out'; await save(); const cm = meta; await openWorld(id); progress(.6, 'Wiping the glass'); await breath(); S.climb(W, C); W.dirtyV = (W.dirtyV | 0) + 1; await store.put({ ...cm, name: C.name, year: Math.floor(C.year), pop: Math.round(S.pop(C)), updated: Date.now() }, S.pack(C)); });
+  cinema = false; busy = false; const v = W.villages.find(v => v.id === W.inner?.v); P.zoom = 1; if (v && W !== C) P.look(v.cell, 1.7); await save(); lift(); if (!W.you && W !== C) shadowIn = 26;
+};
+/* ---------- it has one too ---------- */
+let shadowIn = -1, againIn = -1;
+{ let g = ''; for (let i = 1; i < 11; i++) g += `<path d="M${200 - i * 17} 640V${500 - i * 9}a${i * 17} ${i * 19} 0 01${i * 34} 0V640"/>`; $('whorl').innerHTML = g; }
+async function shadow() {
+  cinema = true; $('top').hidden = $('foot').hidden = $('up').hidden = true; P.held = false; const a = $('above'); a.hidden = false; void a.offsetWidth; audio.dread(); await wait(.3); a.classList.add('down'); await wait(calm ? 1.5 : 3.6);
+  const c = P.pick(innerWidth / 2, innerHeight * .45); if (!calm) document.body.classList.add('shake'); for (let i = 0; i < 26; i++) { if (c >= 0) { S.brush(W, 'rain', c, .7); P.fx('rain', c); } audio.act('rain'); await wait(.09); } document.body.classList.remove('shake');
+  a.classList.remove('down'); await wait(calm ? .3 : 3); a.hidden = true;
+  $('gSay').textContent = 'That was not you.'; $('gMean').textContent = 'Something very large has just rained on your world. What were you doing when it happened?';
+  $('gBtns').innerHTML = [['sit down', 'Sitting'], ['lie on your side with your phone', 'Lying down'], ['avoid something important', 'Avoiding something'], ['do absolutely nothing', 'Nothing']].map(([k, t]) => `<button data-y="${k}">${t}</button>`).join(''); $('glass').hidden = false;
+  $('gBtns').onclick = e => {
+    const y = e.target.dataset.y; if (!y) return;
+    if (y === 'end') { $('glass').hidden = true; cinema = false; $('top').hidden = $('foot').hidden = false; againIn = 55; flow.t = 0; hud(); save(); return; }
+    S.youLearn(W, y); $('gSay').textContent = 'Interesting.'; $('gMean').textContent = `To bring rain, ${y}. It has been written down. It is probably nothing. Try it again, in case.`; $('gBtns').innerHTML = '<button data-y="end">Yes, all right</button>'; save();
+  };
+}
+const STILL = { 'sit down': 'you were sitting', 'lie on your side with your phone': 'you were lying down', 'avoid something important': 'you are still avoiding it', 'do absolutely nothing': 'you did nothing' };
+function again() {
+  const c = P.pick(innerWidth / 2, innerHeight * .45), w = W; if (c < 0 || !W.you) return; let i = 0; const t = setInterval(() => { if (i++ > 14 || W !== w) return clearInterval(t); S.brush(W, 'rain', c, .6); P.fx('rain', c); audio.act('rain'); }, 90);
+  W.you.n++; say(`It rained again, and that was not you either. It is ${W.you.n > 2 ? 'definitely' : 'probably'} because ${STILL[W.you.rite] || 'you did it right'}.`); flow.t = 8; againIn = W.you.n < 5 ? 140 : -1; save();
+}
+
 /* ---------- time ---------- */
 const YEAR = 1.45;
 function loop(now) {
@@ -289,6 +351,14 @@ function loop(now) {
       acc += dt * speed / YEAR / S.STEP; let n = 0;
       while (acc >= 1 && n++ < 5) { acc--; S.step(W); simN++; }
       if (simN >= 6) { simN = 0; hud(); const F = [60, 90, 120].reduce((a, b) => Math.abs(b - fps) < Math.abs(a - fps) ? b : a), d = $('find').hidden ? S.discover(W, { w: innerWidth, h: innerHeight, fps: fps < 45 ? Math.max(1, Math.round(fps)) : F, awayHours: W.longestAway / 3600000, time: new Date().toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) }) : null; if (d?.launch) { news(0); ascent(d.p, d.v); } }
+    }
+    if (!cinema && sheet === null && !paused) {
+      if (asking) { askT -= dt; $('askT').style.width = Math.max(0, askT / ASKFOR * 100) + '%'; if (askT <= 0) reply('none'); }
+      askAt += dt; if (askAt > 2) { askAt = 0; if (quiet()) { const a = S.petition(W); if (a) ask(a); } }
+      const d = S.idolAlive(W); if (d && d.cell !== stepped) { stepped = d.cell; if (P.zoom > 1.4 && P.screen(d.cell).vis > .2) audio.step(d.size); }
+      if (W.ending === 2 && !W.you && shadowIn < 0) shadowIn = 75;
+      if (shadowIn > 0 && !W.you) { shadowIn -= dt; if (shadowIn <= 0) { if (quiet()) shadow(); else shadowIn = 2; } }
+      if (againIn > 0) { againIn -= dt; if (againIn <= 0) { if (quiet()) again(); else againIn = 2; } }
     }
     if (!cinema) news(dt); if (undoT > 0 && (undoT -= dt) <= 0) { $('undo').hidden = true; undoData = null; }
   }
@@ -303,7 +373,10 @@ $('speed').onclick = () => { speed = speed === 1 ? 3 : speed === 3 ? 8 : 1; $('s
 $('bookBtn').onclick = () => book(); $('worldBtn').onclick = worlds;
 $('ticker').onclick = () => { const c = +$('ticker').dataset.c; if (c >= 0 && c === c) P.look(c, Math.max(1.6, P.zoom)); };
 
-function resize() { P.resize(innerWidth, innerHeight); }
+let wide = innerWidth > innerHeight, tiltT = 0, stepped = -1;
+// Turning the phone on its side is an event of some importance to anyone living in it.
+function tilted() { const w = innerWidth > innerHeight; if (w === wide) return; wide = w; if (!running || busy || cinema || paused || !navigator.maxTouchPoints || document.activeElement?.tagName === 'INPUT') return; S.tilt(W, w); flow.t = 0; audio.act('land'); if (!calm) { document.body.classList.add('shake'); setTimeout(() => document.body.classList.remove('shake'), 600); } }
+function resize() { P.resize(innerWidth, innerHeight); clearTimeout(tiltT); tiltT = setTimeout(tilted, 500); }
 addEventListener('resize', resize);
 async function leave() { hiddenAt = Date.now(); audio.sleep(); if (running) await save(); }
 document.addEventListener('visibilitychange', async () => {
@@ -332,7 +405,7 @@ async function boot() {
     shelf = await store.list().catch(() => []); ready();
   } catch (e) { console.error(e); $('loadText').textContent = 'The world did not wake. Reload the page to try again.'; $('begin').hidden = false; $('begin').textContent = 'Reload'; $('begin').onclick = () => location.reload(); }
 }
-T.debug = { get W() { return W; }, get P() { return P; }, get G() { return G; }, village, book, setSpeed: s => speed = s };
+T.debug = { ask, shadow: () => { shadowIn = .1; }, get W() { return W; }, get P() { return P; }, get G() { return G; }, village, book, setSpeed: s => speed = s };
 boot();
 if ('serviceWorker' in navigator && self === top && location.protocol === 'https:' && !globalThis.claude) navigator.serviceWorker.register('sw.js').catch(() => {});
 }

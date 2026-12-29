@@ -10,6 +10,8 @@
 <canvas id="globe" aria-label="The world. Drag to turn it."></canvas>
 <svg id="crack" hidden viewBox="0 0 400 400" aria-hidden="true"></svg>
 <div id="pins"></div>
+<div id="above" hidden aria-hidden="true"><svg viewBox="0 0 400 620"><defs><clipPath id="tc"><path id="tp" d="M40 0C40 160 26 300 40 420 54 540 120 612 200 612S346 540 360 420C374 300 360 160 360 0z"/></clipPath></defs><use href="#tp" fill="#1c0a1e"/><g id="whorl" clip-path="url(#tc)" fill="none" stroke="#5c2f55" stroke-width="7"></g></svg></div>
+<div id="dive" hidden></div>
 
 <header id="top" hidden>
   <button id="worldBtn" aria-label="Your worlds"><b id="wName"></b><span id="wYear"></span></button>
@@ -18,6 +20,8 @@
   <button id="bookBtn" class="round" aria-label="Open the book"></button>
 </header>
 <button id="praying" hidden></button>
+<button id="up" hidden></button>
+<section id="ask" hidden role="dialog" aria-labelledby="askQ"><i id="askWho"></i><b id="askQ"></b><em id="askG"></em><div><button data-r="yes">Yes</button><button data-r="no">No</button><button data-r="none">Say nothing</button></div><span id="askT"></span></section>
 <aside id="find" hidden role="status"><b></b><p></p></aside>
 
 <footer id="foot" hidden>

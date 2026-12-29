@@ -31,8 +31,31 @@ const A = T.audio = {
   },
   // Villagers hum when they pray: a small vowel choir.
   choir() { if (!ac || !on) return; [0, 3, 7].forEach((n, i) => { const o = ac.createOscillator(), f = ac.createBiquadFilter(), g = ac.createGain(), t = ac.currentTime + i * .12; o.type = 'sawtooth'; o.frequency.value = hz(n + 12) * (1 + (Math.random() - .5) * .008); f.type = 'bandpass'; f.frequency.value = 640 + i * 180; f.Q.value = 5; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.11, t + .5); g.gain.linearRampToValueAtTime(0, t + 2.2); o.connect(f); f.connect(g); g.connect(out); o.start(t); o.stop(t + 2.3); }); },
-  event(t) {
-    if (t === 'prayer') A.choir();
+  // Sing words. Each vowel is shaped by the two resonances a mouth would give it; each hiss or stop is a breath of noise.
+  sing(words, notes, lead = .1, vol = 1) {
+    if (!ac || !on) return 0;
+    const F = { a: [800, 1250], e: [430, 2050], i: [300, 2350], o: [460, 850], u: [330, 720] }, syl = words.toLowerCase().match(/[^aeiou]*[aeiou]+[^aeiou\s]*(?=\s|$)|[^aeiou]*[aeiou]+/g) || ['a']; let t = ac.currentTime + lead;
+    const bus = ac.createGain(), echo = ac.createDelay(1), fb = ac.createGain(); bus.gain.value = vol; echo.delayTime.value = .27; fb.gain.value = .33; bus.connect(out); bus.connect(echo); echo.connect(fb); fb.connect(echo); fb.connect(out);
+    syl.forEach((raw, i) => {
+      const s = raw.trim(), last = i === syl.length - 1, d = last ? 1.5 : .3 + (s.length % 3) * .09, n = notes[Math.floor(i * notes.length / syl.length)], vs = s.match(/[aeiou]/g), a = F[vs[0]], b = F[vs[vs.length - 1]];
+      if (/^(s|z|f|h|v|ch|th|ts)/.test(s)) { const L = Math.floor(ac.sampleRate * .09), bf = ac.createBuffer(1, L, ac.sampleRate), x = bf.getChannelData(0); for (let k = 0; k < L; k++) x[k] = (Math.random() * 2 - 1) * (1 - k / L); const q = ac.createBufferSource(), hp = ac.createBiquadFilter(), g = ac.createGain(); hp.type = 'highpass'; hp.frequency.value = 3200; g.gain.value = .09; q.buffer = bf; q.connect(hp); hp.connect(g); g.connect(bus); q.start(Math.max(ac.currentTime, t - .06)); }
+      const hold = /^[ptkbdg]/.test(s) ? .045 : .01;
+      for (const [oct, det, amp] of [[0, 0, 1], [0, 9, .7], [-12, -6, .8], [7, 4, last ? .55 : .25]]) {
+        const o = ac.createOscillator(), vib = ac.createOscillator(), vg = ac.createGain(), g = ac.createGain(); o.type = 'sawtooth'; o.frequency.setValueAtTime(hz(n + oct), t); o.detune.value = det; vib.frequency.value = 5.1 + det * .03; vg.gain.setValueAtTime(0, t); vg.gain.linearRampToValueAtTime(last ? 16 : 6, t + d); vib.connect(vg); vg.connect(o.detune);
+        g.gain.setValueAtTime(0, t); g.gain.setValueAtTime(0, t + hold); g.gain.linearRampToValueAtTime(.2 * amp, t + hold + .05); g.gain.setValueAtTime(.2 * amp, t + d * .75); g.gain.linearRampToValueAtTime(0, t + d + .06);
+        a.forEach((f0, k) => { const f = ac.createBiquadFilter(), m = ac.createGain(); f.type = 'bandpass'; f.Q.value = 7; f.frequency.setValueAtTime(f0, t); f.frequency.linearRampToValueAtTime(b[k], t + d); m.gain.value = k ? .55 : 1; o.connect(f); f.connect(m); m.connect(g); }); g.connect(bus); o.start(t); vib.start(t); o.stop(t + d + .1); vib.stop(t + d + .1);
+      }
+      t += d;
+    });
+    const total = t - ac.currentTime; setTimeout(() => { bus.disconnect(); fb.disconnect(); echo.disconnect(); }, (total + 4) * 1000); return total;
+  },
+  // Your drawing is their tune: high on the glass is high in the voice.
+  tune(glyph, n = 12) { const g = glyph && glyph.length > 2 ? glyph : [[0, .7], [0, .45], [0, .3], [0, .5], [0, .2], [0, .6], [0, .7]]; return Array.from({ length: n }, (_, i) => SCALE[Math.max(0, Math.min(8, Math.round((1 - g[Math.floor(i * g.length / n)][1]) * 8)))]); },
+  step(size = 1) { A.noise(.22, 130, .32 * Math.min(1.4, size), 'lowpass', 45); },
+  dread() { if (!ac || !on) return; [-36, -35, -29].forEach((n, i) => { A.tone(n, i * .4, 6, .3, 'sawtooth'); A.tone(n + 12, i * .4, 6, .12, 'triangle'); }); A.noise(4, 90, .8, 'lowpass', 40); },
+  dive(down) { A.noise(1.6, down ? 300 : 5000, .3, 'bandpass', down ? 5000 : 300); for (let i = 0; i < 9; i++) A.tone(down ? i * 3 - 5 : 19 - i * 3, i * .11, .7, .07); },
+  event(t, sung) {
+    if (t === 'prayer') sung ? A.sing(sung.words, sung.notes, .05, .55) : A.choir();
     if (t === 'miracle') [0, 7, 12, 15].forEach((n, i) => A.tone(n + 12, i * .09, 1.4, .07));
     if (t === 'wrath') [0, -1, -6].forEach((n, i) => A.tone(n - 12, i * .15, 1.2, .12, 'triangle'));
     if (t === 'find') [0, 2, 7, 14, 19].forEach((n, i) => A.tone(n + 12, i * .22, 2.4, .08));
