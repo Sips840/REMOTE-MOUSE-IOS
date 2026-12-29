@@ -1,5 +1,5 @@
 // ---------- Page state ----------
-const DATA = JSON.parse($('data').textContent || '{}'), PAGE = 'SHARE_URL';
+const DATA = JSON.parse($('data').textContent || '{}'), PAGE = 'SHARE_URL', WEB = !PAGE.startsWith('https://claude.ai'); // WEB: hosted as a plain page, where the note travels inside the link
 let sealed = DATA.sealed || {}, now = { to: '', note: '', from: '', tint: 'pink', set: 'code', words: '' };
 const wideScreen = matchMedia('(min-width:820px)');
 const slug = s => (s || '').normalize('NFKD').replace(/[^\w]+/g, '-').replace(/^-|-$/g, '').toLowerCase();
@@ -18,7 +18,13 @@ const keyOf = async code => crypto.subtle.importKey('raw', await sha('key:' + co
 const b64 = u => btoa(Array.from(u, b => String.fromCharCode(b)).join('')), un64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 async function lock(d) { const iv = crypto.getRandomValues(new Uint8Array(12)); return { iv: b64(iv), box: b64(new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await keyOf(d.code), enc.encode(JSON.stringify(tidy(d)))))), at: Date.now() }; }
 async function unlock(code) { const e = sealed[await idOf(code)]; if (!e) return null; return tidy(JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: un64(e.iv) }, await keyOf(code), un64(e.box))))); }
-const linkOf = code => PAGE + '#rose-' + code;
+const linkOf = d => WEB ? d.url : PAGE + '#rose-' + d.code;
+
+// ---------- On a plain web page: the note itself, packed into the link ----------
+// Long notes are squeezed; short ones stay plain so older phones can open them. The last z shows the link was not cut, and + and / become characters chat apps leave alone.
+const through = async (u, s) => new Uint8Array(await new Response(new Blob([u]).stream().pipeThrough(s)).arrayBuffer());
+async function pack(d) { const t = tidy(d); let u = enc.encode(JSON.stringify([t.to, t.note, t.from, t.tint, t.set, t.set === 'own' ? t.words : ''])), z = 0; if (u.length > 700 && globalThis.CompressionStream) { u = await through(u, new CompressionStream('deflate-raw')); z = 1; } return `${PAGE}#note-${z}${b64(u).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '.')}z`; }
+async function unpack(hash) { const m = /^#?note-([01])([\w.-]+)z$/.exec(hash); if (!m) return null; let u = un64(m[2].replace(/-/g, '+').replace(/\./g, '/')); if (m[1] === '1') u = await through(u, new DecompressionStream('deflate-raw')); const [to, note, from, tint, set, words] = JSON.parse(new TextDecoder().decode(u)); return tidy({ to, note, from, tint, set, words }); }
 
 // ---------- The pane: code while it grows, then the note ----------
 const lines = [], LH = 23;
@@ -86,7 +92,7 @@ async function push(id) {
 }
 function status() { const d = box[cur]; $('saved').textContent = !d ? 'Saves as you type' : !d.wait && coll ? 'Saved to your account' : coll && !trouble ? 'Saving' : deviceOk ? 'Saved on this device' : 'Could not save here. Copy your note before you leave.'; }
 const all = () => Object.entries(box).filter(([, d]) => !d.gone).sort((a, b) => b[1].at - a[1].at);
-const live = id => !!sealed[id], stale = (id, d) => live(id) && d.at > sealed[id].at;
+const sentAt = id => WEB ? box[id]?.sent : sealed[id]?.at, live = id => !!sentAt(id), stale = (id, d) => live(id) && d.at > sentAt(id);
 
 // ---------- The writing desk ----------
 let cur = null, saveT, shown = 'vList';
@@ -104,18 +110,19 @@ function list() {
     const li = document.createElement('li'), o = document.createElement('button'), n = document.createElement('b'), s = document.createElement('small'), x = document.createElement('button');
     o.className = 'open'; n.textContent = nameOf(d); s.textContent = `${stale(id, d) ? 'Edited since you made the link' : live(id) ? 'Link ready' : 'Draft'}, ${day(d.at)}`; o.append(n, s); o.onclick = () => live(id) && !stale(id, d) ? sent(id) : edit(id);
     x.className = 'sq quiet'; x.setAttribute('aria-label', `Delete ${nameOf(d)}`); x.innerHTML = '<svg class="i" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg>';
-    x.onclick = () => { if (live(id) && !x.dataset.sure) { x.dataset.sure = 1; x.className = ''; x.textContent = 'Delete, and close the link'; setTimeout(() => { if (x.isConnected) list(); }, 5000); return; } remove(id, x); };
+    x.onclick = () => { if (!WEB && live(id) && !x.dataset.sure) { x.dataset.sure = 1; x.className = ''; x.textContent = 'Delete, and close the link'; setTimeout(() => { if (x.isConnected) list(); }, 5000); return; } remove(id, x); };
     li.append(o, x); $('list').append(li);
   }
 }
 async function remove(id, btn) {
-  const old = { ...box[id] }, bring = () => { box[id] = { ...old, at: Date.now(), wait: true, gone: false }; keep(); push(id); list(); toast('Your rose is back. Get the link again to reopen it.'); };
+  const old = { ...box[id] }, bring = () => { box[id] = WEB ? old : { ...old, at: Date.now(), wait: true, gone: false }; keep(); push(id); list(); toast(WEB ? 'Your rose is back' : 'Your rose is back. Get the link again to reopen it.'); };
+  if (WEB) { delete box[id]; keep(); list(); toast(old.sent ? 'Deleted here. A link you already sent still opens.' : `Deleted ${nameOf(old)}`, 'Undo', bring); return; }
   if (live(id)) { btn.disabled = true; btn.className = 'wait'; btn.textContent = 'Closing the link'; const next = { ...sealed }; delete next[id]; try { sessionStorage.setItem(KEY + '-back', JSON.stringify({ id, old })); } catch { } box[id] = { ...old, gone: true, wait: true, at: Date.now() }; keep(); push(id); if (!await publish(next)) { box[id] = { ...old, wait: true }; keep(); push(id); try { sessionStorage.removeItem(KEY + '-back'); } catch { } list(); return; } list(); toast('Deleted. The link no longer opens the note.', 'Undo', bring); return; }
   box[id] = { ...old, gone: true, wait: true, at: Date.now() }; keep(); push(id); list(); toast(`Deleted ${nameOf(old)}`, 'Undo', bring);
 }
 async function edit(id) {
   if (!id) { const code = newCode(); id = await idOf(code); cur = id; draft = { code, to: '', note: '', from: all()[0]?.[1].from || '', tint: 'pink', set: 'note', words: '', made: Date.now() }; } else { cur = id; draft = { ...box[id] }; }
-  for (const [f, k] of Object.entries(F)) $(f).value = draft[k]; ($('tint-' + draft.tint) || $('tint-pink')).checked = true; $('ownBox').hidden = draft.set !== 'own'; $('err').hidden = true; count(); desk('vEdit', live(id) ? 'Edit the note' : 'Write a note'); status(); $('seal').textContent = live(id) ? 'Update the link' : 'Get the link'; play(draft, END + 1); hideNote(); noteAt = Infinity;
+  for (const [f, k] of Object.entries(F)) $(f).value = draft[k]; ($('tint-' + draft.tint) || $('tint-pink')).checked = true; $('ownBox').hidden = draft.set !== 'own'; $('err').hidden = true; count(); desk('vEdit', live(id) ? 'Edit the note' : 'Write a note'); status(); $('seal').textContent = live(id) ? WEB ? 'Get the new link' : 'Update the link' : 'Get the link'; play(draft, END + 1); hideNote(); noteAt = Infinity;
   if (wideScreen.matches) $('fTo').focus();
 }
 let draft = null; const count = () => { $('count').textContent = `${$('fNote').value.length} of 3000`; };
@@ -136,8 +143,9 @@ async function publish(next) {
 }
 $('seal').onclick = async () => {
   save(); if (!draft.note.trim()) { fail('Write a note first, even one line.'); $('fNote').focus(); return; } if (draft.set === 'own' && !draft.words.trim()) { fail('Add the words you want in the petals, or pick another option.'); $('fWords').focus(); return; }
-  const b = $('seal'), was = b.textContent, id = cur; b.disabled = true; b.classList.add('wait'); b.textContent = 'Making the link'; let e; try { e = await lock(box[id]); } catch { fail('This browser cannot lock notes. Try Safari or Chrome.'); }
-  if (e) { shown = 'vSent'; stash(); if (await publish({ ...sealed, [id]: e })) { sent(id); toast('Your link is ready'); } else { shown = 'vEdit'; stash(); } }
+  const b = $('seal'), was = b.textContent, id = cur; b.disabled = true; b.classList.add('wait'); b.textContent = 'Making the link'; let e; try { e = WEB ? await pack(box[id]) : await lock(box[id]); } catch { fail('This browser cannot lock notes. Try Safari or Chrome.'); }
+  if (e && WEB) { box[id] = { ...box[id], url: e, sent: Date.now() }; keep(); sent(id); toast('Your link is ready'); }
+  else if (e) { shown = 'vSent'; stash(); if (await publish({ ...sealed, [id]: e })) { sent(id); toast('Your link is ready'); } else { shown = 'vEdit'; stash(); } }
   b.disabled = false; b.classList.remove('wait'); b.textContent = was;
 };
 $('watch').onclick = () => { save(); peek = 'vEdit'; $('desk').classList.remove('on'); play(draft); $('mine').lastElementChild.textContent = 'Back to writing'; };
@@ -145,9 +153,10 @@ let peek = null;
 
 // ---------- Sending ----------
 let share = null, shareS = null;
-function access() { const s = shareS?.access, ok = s === 'public', el = $('access'); el.className = ok ? 'ok' : ''; $('share').hidden = !shareS || shareS.action !== 'share'; $('share').textContent = shareS?.label || 'Share';
+function access() { if (WEB) { $('access').className = 'ok'; $('share').hidden = !navigator.share; $('aText').textContent = $('url').value.length > 1800 ? 'This is a long note, so the link is long too. Send it to yourself first to check that your chat app keeps it whole, or send the offline page below.' : 'Anyone with the link can open it, with no account.'; return; }
+  const s = shareS?.access, ok = s === 'public', el = $('access'); el.className = ok ? 'ok' : ''; $('share').hidden = !shareS || shareS.action !== 'share'; $('share').textContent = shareS?.label || 'Share';
   $('aText').textContent = ok ? 'Anyone with the link can open it, with no account.' : s === 'org' ? 'Right now only people in your organization can open it. For anyone else, press Share and allow anyone with the link.' : s ? 'Right now only you, or people you invited, can open it. Press Share and allow anyone with the link before you send it. You only do this once.' : 'Before you send the first one, use Share on this page and allow anyone with the link. You only do this once.'; }
-function sent(id) { cur = id; draft = { ...box[id] }; desk('vSent', `For ${nameOf(draft)}`.slice(0, 60)); const u = linkOf(draft.code); $('url').value = u; $('wa').href = 'https://wa.me/?text=' + encodeURIComponent(`${draft.to ? draft.to + ', this' : 'This'} is for you: ${u}`); access(); play(draft, END + 1); hideNote(); noteAt = Infinity; }
+function sent(id) { cur = id; draft = { ...box[id] }; desk('vSent', `For ${nameOf(draft)}`.slice(0, 60)); const u = linkOf(draft); $('url').value = u; $('wa').href = 'https://wa.me/?text=' + encodeURIComponent(`${draft.to ? draft.to + ', this' : 'This'} is for you: ${u}`); access(); play(draft, END + 1); hideNote(); noteAt = Infinity; }
 $('copy').onclick = async () => { try { await navigator.clipboard.writeText($('url').value); toast('Link copied'); } catch { $('url').focus(); $('url').select(); toast('Press and hold the link to copy it'); } };
 $('url').onfocus = () => $('url').select();
 $('edit').onclick = () => edit(cur);
@@ -165,10 +174,11 @@ async function pdf(d) { const c = await card(d), j = new Uint8Array(await (await
   [['<</Type/Catalog/Pages 2 0 R>>'], ['<</Type/Pages/Kids[3 0 R]/Count 1>>'], [`<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${w} ${h}]/Resources<</XObject<</I 5 0 R>>>>/Contents 4 0 R>>`], [`<</Length ${draw.length}>>\nstream\n${draw}\nendstream`], [`<</Type/XObject/Subtype/Image/Width ${c.width}/Height ${c.height}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${j.length}>>\nstream\n`, j, '\nendstream']].forEach((o, i) => { at.push(n); add(`${i + 1} 0 obj\n`); o.forEach(add); add('\nendobj\n'); });
   const x = n; add(`xref\n0 6\n0000000000 65535 f \n${at.map(a => String(a).padStart(10, '0') + ' 00000 n \n').join('')}trailer\n<</Size 6/Root 1 0 R>>\nstartxref\n${x}\n%%EOF`); return new Blob(parts, { type: 'application/pdf' }); }
 const text = d => `${d.to ? `For ${d.to}\n\n` : ''}${d.note}${d.from ? `\n\n- ${d.from}` : ''}\n`;
-async function give(filename, data) { const s = await Promise.race([use('downloads'), wait(6000)]); if (!s) throw Error('Saving files is not available in this view.'); await s.save({ filename, data }); toast(`Saved ${filename}`); }
+async function give(filename, data) { if (WEB) { const a = document.createElement('a'), u = URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type: { html: 'text/html', csv: 'text/csv', txt: 'text/plain' }[filename.split('.').pop()] })); a.href = u; a.download = filename; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); toast(`Saved ${filename}`); return; }
+  const s = await Promise.race([use('downloads'), wait(6000)]); if (!s) throw Error('Saving files is not available in this view.'); await s.save({ filename, data }); toast(`Saved ${filename}`); }
 const giveSafe = async (b, name, fn) => { const was = b.textContent; b.disabled = true; b.classList.add('wait'); try { await give(name, await fn()); } catch (e) { if (e?.code !== 'declined') toast(e?.code === 'rate_limited' ? 'Finish the save that is already open first.' : 'The file could not be saved here. Try again, or open this page in a browser.'); } b.textContent = was; b.disabled = false; b.classList.remove('wait'); };
 for (const b of document.querySelectorAll('[data-x]')) b.onclick = () => { const d = tidy(draft), x = b.dataset.x; giveSafe(b, stampName(d, x), async () => x === 'png' ? blobOf(await card(d), 'image/png') : x === 'pdf' ? pdf(d) : x === 'html' ? page({ sealed: {}, gift: d }) : text(d)); };
-$('csv').onclick = () => giveSafe($('csv'), stampName({ to: 'everyone' }, 'csv'), () => { const q = s => { s = String(s ?? ''); if (/^[=+\-@\t]/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; }; return '\ufeff' + [['For', 'Note', 'Signed', 'Colour', 'Last change', 'Status', 'Link'], ...all().map(([id, d]) => [d.to, d.note, d.from, d.tint, new Date(d.at).toISOString(), stale(id, d) ? 'Edited since link' : live(id) ? 'Link ready' : 'Draft', live(id) ? linkOf(d.code) : ''])].map(r => r.map(q).join(',')).join('\r\n'); });
+$('csv').onclick = () => giveSafe($('csv'), stampName({ to: 'everyone' }, 'csv'), () => { const q = s => { s = String(s ?? ''); if (/^[=+\-@\t]/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; }; return '\ufeff' + [['For', 'Note', 'Signed', 'Colour', 'Last change', 'Status', 'Link'], ...all().map(([id, d]) => [d.to, d.note, d.from, d.tint, new Date(d.at).toISOString(), stale(id, d) ? 'Edited since link' : live(id) ? 'Link ready' : 'Draft', live(id) ? linkOf(d) : ''])].map(r => r.map(q).join(',')).join('\r\n'); });
 
 // ---------- Buttons ----------
 let owner = false;
@@ -186,6 +196,8 @@ if (rose) { rose.onTime = pane; rose.onTap = () => { if (typed >= 0) type(0, tru
 async function route(atOnce) {
   const m = /^#?rose-([a-z2-9]{16})$/.exec(location.hash); hint('');
   if (DATA.gift) return play(DATA.gift);
+  if (WEB && /^#(note|rose)-/.test(location.hash)) { let d = null; try { d = await unpack(location.hash); } catch { } $('write').hidden = true; if (d) return play(d); play({ set: 'code' }); return hint('This link did not arrive whole. Ask whoever sent it to copy the full link and send it again.'); }
+  if (WEB && owner && !$('desk').classList.contains('on')) $('write').hidden = false;
   if (m) { let d = null; try { d = await unlock(m[1]); } catch { } if (d) { $('write').hidden = true; return play(d); } play({ set: 'code' }); return hint('This note is no longer here. Ask whoever sent it for a new link.'); }
   play({ set: 'code' }, atOnce ? END + 1 : 0);
   if (!owner && Object.keys(sealed).length) setTimeout(() => { if (!owner && !location.hash) hint('Were you sent a note? Open the full link you were given.'); }, 9000);
@@ -195,7 +207,16 @@ music(false); let past = {}; try { past = JSON.parse(sessionStorage.getItem(KEY)
 route(!!past.v); rose?.start(); document.fonts?.load('700 40px "JetBrains Mono"').then(() => { rose?.again(); rose?.look(now.tint, petalText(now)); }).catch(() => { });
 
 (async () => {
-  if (DATA.gift) return; const user = await use('user'); if (!(await user?.canEdit())) return;
+  if (DATA.gift) return;
+  if (WEB) {
+    const visit = /^#(note|rose)-/.test(location.hash); owner = ready = true; $('mine').hidden = visit && !all().length; $('write').hidden = visit;
+    $('about').textContent = 'The note travels inside the link, so anyone who has the link can read it. A link you have sent cannot be changed or taken back; if you edit the note, send the new link.';
+    $('share').textContent = 'Send with another app'; $('share').onclick = () => navigator.share({ title: 'A rose for you', url: $('url').value }).catch(e => { if (e.name !== 'AbortError') toast('Could not open the share menu. Copy the link instead.'); });
+    navigator.storage?.persist?.().catch(() => { });
+    if (!visit) { if (past.v === 'vList') desk('vList', 'My roses'); else if (past.v && box[past.cur]) past.v === 'vSent' && live(past.cur) ? sent(past.cur) : edit(past.cur); }
+    return;
+  }
+  const user = await use('user'); if (!(await user?.canEdit())) return;
   owner = true; hint(''); $('mine').hidden = false; const mine = /^#?rose-/.test(location.hash); $('write').hidden = mine;
   if (past.v === 'vList') desk('vList', 'My roses'); else if (past.v && box[past.cur]) past.v === 'vSent' && live(past.cur) ? (sent(past.cur), toast('Your link is ready')) : edit(past.cur);
   try { const b = JSON.parse(sessionStorage.getItem(KEY + '-back')); sessionStorage.removeItem(KEY + '-back'); if (b && !live(b.id)) toast('Deleted. The link no longer opens the note.', 'Undo', () => { box[b.id] = { ...b.old, at: Date.now(), wait: true }; keep(); push(b.id); list(); toast('Your rose is back. Get the link again to reopen it.'); }); } catch { }
