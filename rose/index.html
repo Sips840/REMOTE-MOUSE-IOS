@@ -1,0 +1,720 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>A rose for you</title>
+<meta property="og:title" content="A rose for you">
+<meta property="og:description" content="Tap to watch it grow.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://sips840.github.io/REMOTE-MOUSE-IOS/rose/">
+<meta property="og:image" content="https://sips840.github.io/REMOTE-MOUSE-IOS/rose/preview.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="preview.jpg">
+<meta data-k name="claude:search" content="A rose made of tens of thousands of glowing letters grows in the dark while its code types itself underneath, then the code pane types out a private note. Write a note, pick the colour and the letters in the petals, and send it as a link. Drag to turn it, pinch to read the petals. Also: digital flower, code rose, ASCII rose, love letter, greeting card.">
+<meta data-k name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta data-k name="theme-color" content="#000003">
+<link data-k rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;700&amp;display=swap">
+<style id="css">
+:root{color-scheme:dark;--ink:#eef4f2;--soft:#9fb0b2;--line:#263238;--panel:#070a0e;--field:#10161b;--pink:#ff5fa2;--green:#5fe0a0;--on:#2c0216;--mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:#000003;color:var(--ink);font:16px/1.5 "Instrument Sans",system-ui,sans-serif;overflow:hidden;overscroll-behavior:none;-webkit-tap-highlight-color:transparent}
+#flower{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;outline-offset:-4px}
+#flower:active{cursor:grabbing}
+button,input,textarea,select{font:inherit;color:inherit}
+button,.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:8px 16px;border:1px solid var(--line);border-radius:10px;background:var(--field);color:var(--ink);text-decoration:none;cursor:pointer;font-weight:500}
+button:hover,.btn:hover{border-color:var(--soft)}
+button:disabled{opacity:.6;cursor:default}
+.main{background:var(--pink);border-color:var(--pink);color:var(--on);font-weight:600}
+.quiet{background:none;border-color:transparent;color:var(--soft)}
+:focus-visible{outline:2px solid var(--pink);outline-offset:2px}
+svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+#top{position:fixed;z-index:3;top:calc(12px + env(safe-area-inset-top,0px));left:max(16px,env(safe-area-inset-left,0px));right:max(16px,env(safe-area-inset-right,0px));display:flex;gap:8px;pointer-events:none}
+#top button{pointer-events:auto;background:rgba(7,10,14,.7)}
+#top .sq{width:44px;padding:0}
+#top i{flex:1}
+
+#pane{position:fixed;z-index:2;left:0;right:0;bottom:0;height:34%;display:flex;flex-direction:column;background:rgba(7,10,14,.97);border-top:1px solid #1d3a3a;font:14px/1.62 var(--mono);transition:height .9s cubic-bezier(.3,.7,.2,1);padding-bottom:env(safe-area-inset-bottom,0px)}
+#pane.told{height:50%}
+#pane header,#pane footer{display:flex;justify-content:space-between;gap:12px;padding:9px max(16px,env(safe-area-inset-right,0px)) 9px max(16px,env(safe-area-inset-left,0px));white-space:nowrap}
+#pane header{border-bottom:1px solid #141c22}
+#pFile{overflow:hidden;text-overflow:ellipsis;color:#8fd8e8}
+#pState{color:var(--green)}
+#pState::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:currentColor;margin-right:8px}
+#pane footer{border-top:1px solid #141c22;color:var(--soft);font-size:13px}
+#pBar{flex:1;max-width:260px;overflow:hidden;color:#b48cf2}
+#pBody{flex:1;position:relative;overflow:hidden}
+#code{position:absolute;left:0;right:0;top:0;transition:transform .16s linear}
+#code div{white-space:pre;padding:0 16px 0 0;color:#dfe8ea;height:23px;border-left:3px solid transparent;opacity:.34}
+#code div.was{opacity:1}#code div.now{opacity:1;background:#0a1c1b;border-color:var(--green)}
+#code i{font-style:normal;display:inline-block;width:3.6em;padding-right:1.4em;text-align:right;color:#53646b;font-size:12px}
+#code .k{color:#b48cf2}#code .f{color:#6fd3ec}#code .n{color:#a6f0c6}#code .s{color:#8a999d}
+#note{position:absolute;inset:0;overflow-y:auto;padding:18px max(20px,env(safe-area-inset-right,0px)) 24px max(20px,env(safe-area-inset-left,0px));font-size:16px;line-height:1.65}
+#note h1{font:700 clamp(24px,6.5vw,32px)/1.15 var(--mono);margin:0 0 14px;color:#ff9ccb;overflow-wrap:anywhere}
+#note p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;max-width:62ch}
+#nFrom{margin-top:18px!important;color:var(--green)}
+#note em{font-style:normal;color:transparent}
+#note b{display:inline-block;width:.55em;height:1.15em;margin-right:-.55em;vertical-align:-.2em;background:var(--green)}
+#hint{position:fixed;z-index:1;left:0;right:0;bottom:calc(34% + 12px);text-align:center;color:var(--soft);padding:0 24px;transition:opacity .8s}
+#write{position:fixed;z-index:3;left:50%;transform:translateX(-50%);bottom:calc(34% + 16px);min-height:52px;padding:0 28px;font-size:17px}
+
+#desk{position:fixed;z-index:5;left:0;right:0;bottom:0;height:62%;display:flex;flex-direction:column;background:rgba(7,10,14,.98);border-top:1px solid var(--line);border-radius:18px 18px 0 0;transform:translateY(102%);visibility:hidden;transition:transform .4s cubic-bezier(.2,.8,.2,1),visibility .4s}
+#desk.on{transform:none;visibility:visible}
+#desk header{display:flex;align-items:center;gap:8px;padding:12px 12px 8px 20px}
+#desk h2{flex:1;margin:0;font:600 20px/1.2 "Instrument Sans",system-ui,sans-serif;overflow-wrap:anywhere}
+#desk .sq{width:44px;padding:0}
+.view{flex:1;overflow-y:auto;padding:4px 20px calc(24px + env(safe-area-inset-bottom,0px))}
+label,legend{display:block;font-weight:500;margin:16px 0 6px;padding:0}
+input[type=text],input[type=search],textarea,select{width:100%;min-height:44px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--field);font-size:16px}
+textarea{min-height:132px;resize:vertical;font:16px/1.6 var(--mono)}
+::placeholder{color:#7f9095}
+fieldset{border:0;margin:16px 0 0;padding:0}
+#tints{display:flex;flex-wrap:wrap;gap:8px}
+#tints label{margin:0;position:relative;cursor:pointer}
+#tints input{position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+#tints span{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 14px 0 10px;border:1px solid var(--line);border-radius:22px;font-size:15px}
+#tints span::before{content:"";width:22px;height:22px;border-radius:50%;background:linear-gradient(135deg,var(--b),var(--a) 75%)}
+#tints input:checked+span{border-color:var(--ink);background:var(--field)}
+#tints input:focus-visible+span{outline:2px solid var(--pink);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.row .main{flex:1 1 180px}
+.meta{display:flex;justify-content:space-between;gap:12px;color:var(--soft);font-size:14px;margin-top:6px}
+.small{color:var(--soft);font-size:15px;margin:8px 0 0}
+#err{color:#ffb3a6;margin:12px 0 0}
+#url{font-size:15px}
+#access{margin:16px 0 0;padding:14px 16px;border-radius:12px;background:#3a0d22}
+#access.ok{background:#14301f}
+#access p{margin:0}
+#access button{margin-top:10px}
+h3{font-size:16px;font-weight:600;margin:28px 0 0}
+#list{list-style:none;margin:12px 0 0;padding:0}
+#list li{display:flex;align-items:center;gap:4px;border-top:1px solid var(--line)}
+#list .open{flex:1;display:block;text-align:left;background:none;border:0;padding:12px 0;min-height:60px}
+#list b{display:block;font:600 17px/1.3 "Instrument Sans",system-ui,sans-serif;overflow-wrap:anywhere}
+#list small{color:var(--soft);font-size:14px;font-weight:400}
+.wait::before{content:"";width:16px;height:16px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:turn .8s linear infinite}
+@keyframes turn{to{transform:rotate(1turn)}}
+#toast{position:fixed;z-index:9;left:50%;top:calc(68px + env(safe-area-inset-top,0px));transform:translateX(-50%);max-width:calc(100% - 32px);width:max-content;display:flex;align-items:center;gap:12px;padding:10px 16px;border-radius:12px;background:var(--ink);color:#0b1214;font-weight:500;opacity:0;visibility:hidden;transition:opacity .25s,visibility .25s}
+#toast.on{opacity:1;visibility:visible}
+#toast button{background:none;border:0;color:#a11547;padding:0 4px;min-height:32px;font-weight:600}
+@media(min-width:820px){
+ #pane,#pane.told{left:auto;top:0;width:44%;max-width:640px;height:auto;border:0;border-left:1px solid #1d3a3a;font-size:15px}
+ #pane header{padding-top:24px;padding-bottom:16px}#pane footer{padding-bottom:16px}
+ #note{font-size:18px;padding:40px}
+ #top{right:auto!important}#top i{display:none}
+ #hint,#write{right:44%;left:0;bottom:32px}#write{left:28%;right:auto}
+ #desk{left:auto;top:0;height:auto;width:44%;max-width:640px;border:0;border-left:1px solid var(--line);border-radius:0;transform:translateX(102%)}
+}
+@media(prefers-reduced-motion:reduce){*,*::before{transition-duration:.01ms!important;animation-duration:2s!important}}
+</style>
+</head><body>
+<div id="ui">
+<canvas id="flower" tabindex="0" role="img" aria-label="A rose made of glowing letters. Drag, or use the arrow keys, to turn it."></canvas>
+<nav id="top">
+ <button id="mine" hidden><svg class="i" viewBox="0 0 24 24"><path d="M12 21v-8M12 13c-4 0-6-2-6-6 2 0 3 .6 4 1.600C10 6 11 4 12 3c1 1 2 3 2 5.600C15 7.600 16 7 18 7c0 4-2 6-6 6z"/></svg><span>My roses</span></button><i></i>
+ <button id="sound" class="sq" aria-pressed="false" aria-label="Play music"></button>
+ <button id="replay" class="sq" aria-label="Bloom again"><svg class="i" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.500-5.800M4 4v5h5"/></svg></button>
+</nav>
+<section id="pane">
+ <header><span id="pFile">rose.py</span><span id="pState">growing the stem</span></header>
+ <div id="pBody"><div id="code" aria-hidden="true"></div><article id="note" hidden><h1 id="nTo"></h1><p id="nBody"></p><p id="nFrom"></p></article></div>
+ <footer aria-hidden="true"><span id="pBar"></span><span id="pCount"></span></footer>
+</section>
+<p id="hint" hidden></p>
+<button id="write" class="main" hidden>Write a note</button>
+
+<aside id="desk" role="dialog" aria-labelledby="dTitle">
+ <header><button id="back" class="sq quiet" aria-label="Back to my roses" hidden><svg class="i" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2 id="dTitle">My roses</h2><button id="shut" class="sq quiet" aria-label="Close"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+
+ <div class="view" id="vList" hidden>
+  <div class="row" style="margin-top:4px"><button id="fresh" class="main">New rose</button><button id="csv">Export list</button></div>
+  <label for="find">Search</label><input type="search" id="find" placeholder="Name, words or date" autocomplete="off">
+  <p id="lState" class="small" role="status"></p>
+  <ul id="list"></ul>
+ </div>
+
+ <div class="view" id="vEdit" hidden>
+  <label for="fTo" style="margin-top:4px">Who is it for?</label><input type="text" id="fTo" maxlength="60" autocomplete="off" placeholder="Their name">
+  <label for="fNote">Your note</label><textarea id="fNote" maxlength="3000" placeholder="Say it the way you would say it to them"></textarea>
+  <div class="meta"><span id="saved" role="status"></span><span id="count"></span></div>
+  <label for="fFrom">Signed</label><input type="text" id="fFrom" maxlength="60" autocomplete="off" placeholder="Your name, or leave it a mystery">
+  <fieldset><legend>Rose colour</legend><div id="tints"></div></fieldset>
+  <label for="fSet">What the petals are written in</label><select id="fSet"><option value="note">Your note, over and over</option><option value="code">The code that grows the rose</option><option value="own">Other words you choose</option></select>
+  <div id="ownBox" hidden><label for="fWords">Your words</label><input type="text" id="fWords" maxlength="300" autocomplete="off" placeholder="A song line, a date, a private joke"></div>
+  <p id="err" role="alert" hidden></p>
+  <div class="row"><button id="seal" class="main">Get the link</button><button id="watch">Watch it bloom</button></div>
+ </div>
+
+ <div class="view" id="vSent" hidden>
+  <label for="url" style="margin-top:4px">Their private link</label><input type="text" id="url" readonly>
+  <div class="row"><button id="copy" class="main">Copy link</button><a id="wa" class="btn" target="_blank" rel="noopener">WhatsApp</a></div>
+  <div id="access"><p id="aText"></p><button id="share" hidden>Share</button></div>
+  <p class="small" id="about">Only this link opens this note. If you edit the note later, update it here and the link stays the same.</p>
+  <h3>Keep a copy</h3>
+  <div class="row" style="margin-top:8px"><button data-x="png">Picture</button><button data-x="pdf">PDF</button><button data-x="html">Offline page</button><button data-x="txt">Text</button></div>
+  <h3>Next</h3>
+  <div class="row" style="margin-top:8px"><button id="edit">Edit the note</button><button id="see">See what they will see</button></div>
+ </div>
+</aside>
+<div id="toast" role="status"><span></span><button hidden></button></div>
+</div>
+<script type="application/json" id="data">{"sealed":{}}</script>
+<script id="app">
+{
+const $ = id => document.getElementById(id), HTML0 = $('ui').innerHTML, use = n => Promise.resolve(globalThis.claude?.use?.(n)).catch(() => null);
+// ---------- The listing that types itself while the rose grows ----------
+const CODE = `# rose.py > grow_stem()|growing the stem
+def grow_stem(t):
+    """One bent tube. Letters climb it from the ground up."""
+    y = np.linspace(-2.10, 0.0, 95)
+    bend = 0.13 * np.sin(1.2 * y + 0.3)
+    flare = 0.05 * np.exp(9 * y)
+    ring = np.linspace(0, 2 * np.pi, 11)
+    return tube(bend, y, radius=0.045 + flare, around=ring)
+# rose.py > grow_leaves()|growing leaves
+def grow_leaves(t):
+    """Three blades that rise, tire, and fall over."""
+    for height, heading in LEAVES:
+        tilt = 0.50 + 2.10 * v
+        saw = 0.92 + 0.16 * np.abs(np.modf(v * 12)[0] - 0.5)
+        width = 0.20 * np.sin(np.pi * v ** 0.8) * saw
+        yield blade(height, heading, tilt, width)
+# rose.py > grow_petals()|forming petals
+PETALS = 42
+GOLDEN = np.pi * (3 - np.sqrt(5))
+def grow_petals(bloom, t):
+    """Petals on a golden-angle spiral, from bud to bloom."""
+    k = np.arange(PETALS) / PETALS
+    turn = np.arange(PETALS) * GOLDEN
+    length = lerp(0.98, 1.22, k)
+    lean = lerp(0.03, 1.72, k ** 0.74)
+    cup = -lerp(0.05, 0.95, k)
+    lip = lerp(1.10, 2.70, k)
+    ruffle = 0.03 * np.sin(6 * u + 31 * k)
+    return wrap(turn, lean, cup, lip, length) + ruffle
+# letters.py > lay_text()|setting the type
+def lay_text(sheet, text):
+    """Set your words on a curved page, one letter at a time."""
+    rows = int(sheet.length / LEADING)
+    for row in range(rows):
+        room = sheet.width(row) / ADVANCE
+        for column in range(int(room)):
+            letter = next(text)
+            if letter.isspace():
+                continue
+            yield letter, sheet.at(column, row), sheet.normal
+# rose.py > open()|blooming
+def open(t):
+    """Outer petals let go first. The heart goes last."""
+    late = 2.6 * (1 - k)
+    bloom = smooth(6.1 + late, 10.1 + late, t)
+    sway = 0.030 * np.sin(0.9 * t)
+    parts = {
+        "petals": grow_petals(bloom, t),
+        "stem": grow_stem(t),
+        "leaves": grow_leaves(t),
+    }
+    return lean_with(sway, parts)
+# drift.py > release()|letting letters go
+def release(age, home, normal):
+    """A few letters peel off, rise, and are gone."""
+    push = normal * (0.22 * age + 0.05 * age ** 2)
+    rise = np.array([0, 0.14, 0]) * age ** 1.5
+    wind = 0.10 * age * curl(home * 1.6)
+    return home + push + rise + wind`.split('\n');
+const CODE_TEXT = CODE.filter(l => l[0] !== '#').join(' ').replace(/\s+/g, ' ');
+// when each part of the listing is on screen, in seconds
+const PARTS = [0, 1.7, 3.1, 5.6, 7.4, 10.6, 13];
+
+// ---------- The rose: tens of thousands of letters, each a small quad laid on a petal ----------
+// deep, middle and light of each flower
+const TINTS = { pink: ['Pink', '#96083a', '#f0327c', '#ff8fc4'], red: ['Red', '#5e0212', '#d5142f', '#ff8a7a'], white: ['White', '#8f6f78', '#eadad8', '#fffaf4'], yellow: ['Yellow', '#a04c04', '#f5ae1f', '#ffeb9c'], violet: ['Violet', '#3d1b86', '#9560ea', '#dfc6ff'], blue: ['Blue', '#0f3290', '#4a86ee', '#c0dcff'] };
+const END = 15, NOTE_AT = 11.6;
+
+const rose = (() => {
+  const cv = $('flower'), gl = cv.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
+  if (!gl) return null;
+  const SHAPE = `
+uniform float T; uniform vec3 X, Y, Z, E, c0, c1, c2; uniform vec4 P;
+float ease(float x){ x = clamp(x, 0., 1.); return x*x*(3. - 2.*x); }
+vec2 arc(float A, float B, float L, float v){ if (abs(B) < .02) B = .02; float e = A + B*v; return L/B*vec2(cos(A) - cos(e), sin(e) - sin(A)); }
+const float LIP = .62;
+float plen(float l){ return mix(.98, 1.22, l); }
+float pwid(float l, float v){ float t = max(v - .55, 0.)/.45; return mix(.26, .86, l)*pow(max(v, .0001), .55)*(1. - .36*t*t); }
+float lwid(float v){ return .20*pow(max(sin(3.1416*pow(clamp(v*.985 + .012, 0., 1.), .8)), 0.), .85)*(.92 + .16*abs(fract(v*12.) - .5)); }
+float openAt(float l, float sd){ return .06*ease((T - 3.)/3.) + .94*ease((T - 6.1 - (1. - l)*2.6 - sd*.5)/4.) + .012*sin(1.6*T + sd*6.); }
+vec3 stemAt(float y){ return vec3(.13*sin(1.2*y + .3) - .038, y, .04*sin(y*1.7)); }
+vec3 sway(vec3 p){ float k = (p.y + 2.1); return p + vec3(sin(T*.9), 0., .7*cos(T*.63))*k*k*.0085; }
+// k: heading, layer (0 heart, 1 outside), seed, kind (0 petal, 1 stem, 2 leaf, 3 sepal). u runs across, v from base to tip
+vec3 place(vec4 k, float h, float u, float v){
+  float l = k.y, sd = k.z, kind = k.w, au = abs(u);
+  if (kind > .5 && kind < 1.5) {
+    float y = -2.1*(1. - v), g = .045 + .055*exp(y*9.);
+    return sway(stemAt(y) + vec3(cos(u*3.1416), 0., sin(u*3.1416))*g);
+  }
+  vec2 p; float e, w, R, o = 1.;
+  if (kind < .5) {
+    o = openAt(l, sd);
+    v *= 1. - .20*pow(au, 2.4) + .012*sin(u*9. + sd*40.);
+    float L = plen(l)*(.95 + .1*sd);
+    float A = mix(mix(.18, .84, l), mix(.03, 1.72, pow(l, .74)) + .13*(sd - .5), o);
+    float B = mix(-mix(.30, 1.95, l), -mix(.05, .95, l), o), C = mix(-.9, mix(1.1, 2.7, l), o);
+    float e1 = A + B*LIP;
+    if (v < LIP) { p = arc(A, B, L, v); e = A + B*v; } else { p = arc(A, B, L, LIP) + arc(e1, C, L, v - LIP); e = e1 + C*(v - LIP); }
+    w = pwid(l, v); p.x += .015 + .05*l;
+    R = mix(max(p.x, .10), mix(.17, 1.15, l), o);
+  } else if (kind < 2.5) {
+    float grown = ease((T - 1.8)/3.);
+    p = arc(.50, 2.1*grown + .1, 1.02 - .22*l, v); e = .50 + (2.1*grown + .1)*v; w = lwid(v)*(1. - .12*l); R = .22; p.x += .04;
+  } else {
+    float A = mix(1.15, 1.75, ease((T - 6.)/4.));
+    p = arc(A, .5, .44, v); e = A + .5*v; w = .15*pow(max(sin(3.1416*(v*.9 + .08)), 0.), .8); R = .3; p.x += .05;
+  }
+  R = max(R, w/1.5);
+  float th = u*w/R, lat = R*sin(th), into = R*(1. - cos(th));
+  if (kind < .5) into -= o*l*.16*au*au*au*v;                       // the sides roll back a little
+  if (kind < .5) into += o*.03*v*sin(u*6. + sd*31.)*smoothstep(.3, 1., v);
+  p += vec2(-cos(e), sin(e))*into;
+  float cp = cos(k.x), sp = sin(k.x);
+  vec3 q = vec3(cp*p.x - sp*lat, p.y, sp*p.x + cp*lat);
+  if (kind < .5) { float t = .10*o; q = vec3(q.x, q.y*cos(t) - q.z*sin(t), q.y*sin(t) + q.z*cos(t)); q.y += .02; }
+  if (kind > 1.5 && kind < 2.5) q += stemAt(h);
+  return sway(q);
+}
+const vec3 LAMP = vec3(-.36, .84, .41);
+// how a petal or leaf takes the light at a point; f is the side we see
+vec3 paint(vec4 k, float u, float v, vec3 n, float r, vec3 at){
+  float d = dot(n, LAMP), lit = .30 + .70*pow(clamp(d*.5 + .5, 0., 1.), 1.5), rim = smoothstep(.80, .99, v + .05*u*u);
+  if (k.w < .5) {
+    float o = clamp(openAt(k.y, k.z), 0., 1.), deep = smoothstep(mix(.10, .34, o), mix(.80, .98, o), v + .06*u*u);
+    float g = clamp(deep*.42 + rim*.46*mix(.6, 1., lit) + (r - .5)*.18, 0., 1.);
+    vec3 c = g < .5 ? mix(c0, c1, g*2.) : mix(c1, c2, g*2. - 1.);
+    return c*lit*mix(.13, 1.15, deep)*mix(1., .86 + .2*k.y, o);
+  }
+  vec3 c = mix(vec3(.03, .30, .18), vec3(.22, .88, .56), clamp(r*.55 + lit*.5, 0., 1.));
+  float shade = k.w > 2.5 ? .8 : 1. - .55*ease((T - 7.)/4.)*smoothstep(-1.1, -.1, at.y);
+  return c*lit*1.1*shade;
+}
+vec4 project(vec3 p){ vec3 d = p - E; float z = dot(d, Z); return vec4(dot(d, X)*P.x - P.z*z, dot(d, Y)*P.y - P.w*z, -z*1.0067 - .2007, -z); }
+`;
+  const VS = `#version 300 es
+precision highp float;
+in vec2 q; in vec4 a, k, c, r; in float h;
+out vec2 uv; out vec4 col;
+${SHAPE}
+void main(){
+  float kind = k.w, s = a.w, show = 1., go; vec2 m = q - .5;
+  float drift = kind > 3.5 ? 1. : 0.; vec4 K = drift > .5 ? vec4(k.xyz, 0.) : k;
+  float L = K.w < .5 ? plen(k.y) : K.w < 1.5 ? 2.1 : K.w < 2.5 ? 1. : .44;
+  float W = K.w < .5 ? pwid(k.y, max(a.y, .03)) : K.w < 1.5 ? .15 : K.w < 2.5 ? max(lwid(a.y), .03) : .11;
+  vec3 at = place(K, h, a.x, a.y), tu = place(K, h, a.x + .02, a.y) - at, tv = place(K, h, a.x, a.y + .015) - at;
+  vec3 n = normalize(cross(tu, tv) + 1e-7); float f = dot(n, E - at) < 0. ? -1. : 1.;
+  vec3 tint = paint(K, a.x, a.y, n*f, c.x, at), pos;
+  if (drift > .5) {                                                 // a letter that has let go
+    float age = mod(T - 11.4 + c.w*40., 6.5)*(.7 + .5*c.x), born = T - 11.4 - age;
+    vec3 wind = vec3(sin(at.y*5. + c.y*9.), .5*sin(at.x*4. + c.z*9.), cos(at.x*5. + c.x*9.));
+    vec3 p = at + n*f*(.22*age + .03*age*age)*.7 + vec3(0., .14, 0.)*pow(age, 1.4)*.6 + wind*.07*age;
+    float sp = age*(c.y - .5)*2.; vec2 z = mat2(cos(sp), sin(sp), -sin(sp), cos(sp))*m*s;
+    show = ease(age*2.)*(1. - ease((age - 3.)/2.))*step(0., T - 11.4 - age*.0)*ease((T - 11.4)/2.);
+    pos = p + X*z.x + Y*z.y; tint = mix(c1, c2, c.z*c.z*.6)*.8; go = 1.;
+  } else {
+    vec2 d = a.z > .5 ? vec2(-m.y, m.x) : vec2(m.x*f, m.y);          // along the stem, or across the petal
+    vec3 on = place(K, h, a.x + d.x*s/W, a.y + d.y*s/L), from; float late, dur;
+    if (kind < .5) {                                                 // petals stream up the stem
+      late = 2.9 + c.w*2.7 + k.y*1.4; dur = 2.1; float x = c.y*6.283, rr = .75 + 1.35*c.z;
+      from = vec3(cos(x)*rr, -1.5 + 2.6*c.x*c.x, sin(x)*rr);
+    } else if (kind < 1.5) { late = .2 + a.y*1.9 + c.w*.5; dur = .7; from = at + vec3((c.x - .5)*.35, .28*c.y, (c.z - .5)*.35); }
+    else if (kind < 2.5) { late = 1.8 + a.y*1.1 + c.w*.9; dur = 1.2; from = at + vec3((c.x - .5)*.7, -.5*c.y - .1, (c.z - .5)*.7); }
+    else { late = 2.8 + a.y*.6 + c.w*.6; dur = .9; from = at + vec3((c.x - .5)*.5, -.35*c.y, (c.z - .5)*.5); }
+    float t = clamp((T - late)/dur, 0., 1.); go = ease(t); show = step(.0001, t)*min(1., t*5.);
+    vec3 mid = mix(from, on, go); float whirl = (1. - go)*go*1.1*(c.y - .5);
+    if (kind < .5) { float g = (1. - go)*(1. - go)*2.6, x = cos(g), y = sin(g); mid.xz = mat2(x, y, -y, x)*mid.xz; mid.y += whirl*.5; }
+    vec3 loose = X*m.x*s*.8 + Y*m.y*s*.8;
+    pos = mid + loose*(1. - go);
+    tint = mix(kind < .5 ? mix(c0, c1, .55)*(.6 + .6*c.x) : tint*.7, tint*(.82 + .36*c.y), go);
+  }
+  col = vec4(tint, show); uv = r.xy + vec2(q.x, 1. - q.y)*r.zw;
+  gl_Position = show < .01 ? vec4(2., 2., 2., 1.) : project(pos);
+}`;
+  const FS = `#version 300 es
+precision mediump float; in vec2 uv; in vec4 col; uniform sampler2D tx; out vec4 f;
+void main(){ float t = clamp(texture(tx, uv).r*1.9 - .1, 0., 1.)*col.a; if (t < .1) discard; f = vec4(col.rgb*1.22, t); }`;
+  // a dark page under the letters, so the back of the flower does not show through the front
+  const VP = `#version 300 es
+precision highp float; in vec2 q; in vec4 k; in float h; out vec4 col;
+${SHAPE}
+void main(){
+  vec3 at = place(k, h, q.x, q.y), n = normalize(cross(place(k, h, q.x + .02, q.y) - at, place(k, h, q.x, q.y + .015) - at) + 1e-7);
+  if (dot(n, E - at) < 0.) n = -n;
+  float in_ = k.w < .5 ? ease((T - 5.4 - k.y*1.1)/2.4) : k.w < 1.5 ? ease((T - 1. - q.y*1.9)*1.5) : ease((T - 3.6)/1.2);
+  col = vec4(paint(k, q.x, q.y, n, .5, at)*(k.w < .5 ? .17 : .15), in_); gl_Position = project(at);
+}`;
+  const FP = `#version 300 es
+precision mediump float; in vec4 col; out vec4 f; void main(){ if (col.a < .1) discard; f = col; }`;
+  const VQ = `#version 300 es
+in vec2 q; out vec2 uv; void main(){ uv = q; gl_Position = vec4(q*2. - 1., 0., 1.); }`;
+  const FB = `#version 300 es
+precision mediump float; in vec2 uv; uniform sampler2D tx; uniform vec2 d; out vec4 f;
+void main(){ vec3 s = texture(tx, uv).rgb*.2; for (int i = 1; i < 5; i++) { float w = i == 1 ? .165 : i == 2 ? .12 : i == 3 ? .075 : .04; vec2 o = d*float(i)*1.5; s += (texture(tx, uv + o).rgb + texture(tx, uv - o).rgb)*w; } f = vec4(s, 1.); }`;
+  const FC = `#version 300 es
+precision mediump float; in vec2 uv; uniform sampler2D tx, g1, g2; out vec4 f;
+void main(){ vec3 c = texture(tx, uv).rgb + texture(g1, uv).rgb*.42 + texture(g2, uv).rgb*.55; f = vec4(c + vec3(.012, .008, .014), 1.); }`;
+
+  const make = (v, fr) => {
+    const p = gl.createProgram();
+    for (const [t, src] of [[gl.VERTEX_SHADER, v], [gl.FRAGMENT_SHADER, fr]]) { const s = gl.createShader(t); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(s)); gl.attachShader(p, s); }
+    gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(p));
+    const u = {}; for (let i = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i--;) { const n = gl.getActiveUniform(p, i).name; u[n] = gl.getUniformLocation(p, n); }
+    return { p, u, at: n => gl.getAttribLocation(p, n) };
+  };
+  let G, S, B, C; try { G = make(VS, FS); S = make(VP, FP); B = make(VQ, FB); C = make(VQ, FC); } catch (e) { console.error(e); return null; }
+  const buf = (d, t = gl.ARRAY_BUFFER) => { const b = gl.createBuffer(); gl.bindBuffer(t, b); if (d) gl.bufferData(t, d, gl.STATIC_DRAW); return b; };
+  const attr = (pr, n, size, stride, off, div) => { const l = pr.at(n); if (l < 0) return; gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, size, gl.FLOAT, false, stride, off); gl.vertexAttribDivisor(l, div); };
+  const four = new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]);
+
+  const small = Math.min(screen.width, screen.height) < 700;
+  const golden = Math.PI * (3 - Math.sqrt(5)), N = 42, mix = (p, q, t) => p + (q - p) * t;
+  const seeded = sd => () => { sd = (sd + 0x6d2b79f5) | 0; let t = Math.imul(sd ^ (sd >>> 15), 1 | sd); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const parts = []; { const r = seeded(11); for (let i = 0; i < N; i++) parts.push([i * golden, (i + .5) / N, r(), 0, 0]); parts.push([0, 0, 0, 1, 0]); [[3.0, 0, -1.02], [-.35, .1, -.62], [.75, 1, -1.5]].forEach(([p, l, y]) => parts.push([p, l, r(), 2, y])); for (let i = 0; i < 5; i++) parts.push([i * 1.2566 + .5, 0, r(), 3, 0]); }
+
+  // letters
+  const gVao = gl.createVertexArray(); gl.bindVertexArray(gVao); buf(four); attr(G, 'q', 2, 0, 0, 0);
+  const inst = buf(); ['a', 'k', 'c', 'r'].forEach((n, i) => attr(G, n, 4, 68, i * 16, 1)); attr(G, 'h', 1, 68, 64, 1);
+  // pages
+  const sVao = gl.createVertexArray(), NU = 14, NV = 18; gl.bindVertexArray(sVao);
+  { const g = [], ix = []; for (let j = 0; j <= NV; j++) for (let i = 0; i <= NU; i++) g.push(i / NU * 2 - 1, .01 + .985 * j / NV); for (let j = 0; j < NV; j++) for (let i = 0; i < NU; i++) { const o = j * (NU + 1) + i; ix.push(o, o + 1, o + NU + 1, o + 1, o + NU + 2, o + NU + 1); }
+    buf(new Float32Array(g)); attr(S, 'q', 2, 0, 0, 0); buf(new Float32Array(parts.flat())); attr(S, 'k', 4, 20, 0, 1); attr(S, 'h', 1, 20, 16, 1); buf(new Uint16Array(ix), gl.ELEMENT_ARRAY_BUFFER); }
+  const qVao = gl.createVertexArray(); gl.bindVertexArray(qVao); buf(four); gl.enableVertexAttribArray(0); gl.bindAttribLocation(B.p, 0, 'q'); gl.linkProgram(B.p); gl.bindAttribLocation(C.p, 0, 'q'); gl.linkProgram(C.p);
+  for (const pr of [B, C]) for (const n in pr.u) pr.u[n] = gl.getUniformLocation(pr.p, n);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  const tex = gl.createTexture();
+
+  let count = 0, tint = 'pink', key = null;
+  const letters = s => globalThis.Intl?.Segmenter ? [...new Intl.Segmenter().segment(s)].map(x => x.segment) : Array.from(s);
+  // Set a text on the flower. The same text always gives the same flower.
+  function setText(text) {
+    text = (text || '').replace(/\s+/g, ' ').trim() || CODE_TEXT; if (text === key) return; key = text;
+    const seq = letters(text + ' '), set = [...new Set(seq.filter(c => c !== ' '))].slice(0, 256), CELL = 128, S0 = 2048;
+    const c = document.createElement('canvas'); c.width = c.height = S0; const x = c.getContext('2d'); x.fillStyle = '#000'; x.fillRect(0, 0, S0, S0); x.fillStyle = '#fff'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.font = '700 92px "JetBrains Mono",ui-monospace,Menlo,Consolas,monospace';
+    const wide = {}; set.forEach((g, i) => { const w = x.measureText(g).width; wide[g] = [i, Math.min(1.35, Math.max(.6, w / 92))]; x.fillText(g, (i % 16 + .5) * CELL, (Math.floor(i / 16) + .53) * CELL, CELL - 6); });
+    gl.bindTexture(gl.TEXTURE_2D, tex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, gl.RED, gl.UNSIGNED_BYTE, c); gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LOD, 4);
+    const rnd = seeded(7), em = small ? .044 : .036, out = []; let n = 0;
+    const put = (u, v, along, s, k, g) => { const i = wide[g]?.[0]; if (i === undefined) return; out.push([u, v, along, s * CELL / 92, k[0], k[1], k[2], k[3], rnd(), rnd(), rnd(), rnd(), (i % 16) / 16, Math.floor(i / 16) / 16, 1 / 16, 1 / 16, k[4]]); };
+    const next = () => seq[n++ % seq.length], adv = g => g === ' ' ? .45 : wide[g]?.[1] ?? .6;
+    for (const k of parts) {
+      const l = k[1];
+      if (k[3] === 0 || k[3] === 3) {            // rows across a petal
+        const L = k[3] ? .44 : mix(.98, 1.22, l), W = v => k[3] ? .15 * Math.sin(Math.PI * (v * .9 + .08)) ** .8 : mix(.26, .86, l) * v ** .55 * (1 - .36 * (Math.max(v - .55, 0) / .45) ** 2), s = em * (k[3] ? .9 : mix(.88, 1.04, l));
+        const rows = Math.round(L * .97 / (s * .98)); for (let j = 0; j < rows; j++) { const v = .035 + .955 * (j + .5) / rows, w = W(v); if (v < .3 && !k[3] && j % 2) continue; let p = -w; while (p < w) { const g = next(), d = adv(g) * s; if (p + d > w) break; put((p + d / 2) / w, v, 0, s, k, g); p += d; } }
+      } else {                                   // lines along the stem and the leaves
+        const leaf = k[3] === 2, L = leaf ? 1.02 - .22 * l : 2.1, s = em * .86, W = leaf ? .19 : .15, cols = Math.round(2 * W / (s * .95));
+        for (let j = 0; j < cols; j++) { let p = rnd() * s; while (p < L * .99) { const g = next(), v = p / L, d = adv(g) * s; const w = leaf ? .2 * Math.max(0, Math.sin(Math.PI * v ** .8)) ** .85 : 1; if (rnd() < (leaf ? Math.min(1, w / W * 1.15) : 1)) put(-1 + 2 * (j + .5) / cols, v, 1, s, k, g); p += d; } }
+      }
+    }
+    for (let i = 0; i < (small ? 300 : 480); i++) { const p = parts[Math.floor(N * Math.sqrt(rnd()))]; let g = next(); if (g === ' ') g = next(); put(rnd() * 1.8 - .9, .5 + rnd() * .48, 0, em * 1.05, [p[0], p[1], p[2], 4, 0], g); }
+    for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [out[i], out[j]] = [out[j], out[i]]; }
+    const f = new Float32Array(out.length * 17); out.forEach((o, i) => f.set(o, i * 17));
+    gl.bindBuffer(gl.ARRAY_BUFFER, inst); gl.bufferData(gl.ARRAY_BUFFER, f, gl.STATIC_DRAW); count = out.length;
+  }
+
+  // pictures drawn off screen: the scene, and two sizes of glow
+  const target = () => ({ f: gl.createFramebuffer(), t: gl.createTexture() }), ms = { f: gl.createFramebuffer(), c: gl.createRenderbuffer(), d: gl.createRenderbuffer() }, full = target(), g1 = target(), h1 = target(), g2 = target(), h2 = target(); let FW = 0, FH = 0;
+  function sizeTo(w, h) {
+    if (w === FW && h === FH) return; FW = w; FH = h; const n = Math.min(4, gl.getParameter(gl.MAX_SAMPLES));
+    gl.bindFramebuffer(gl.FRAMEBUFFER, ms.f);
+    gl.bindRenderbuffer(gl.RENDERBUFFER, ms.c); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, n, gl.RGBA8, w, h); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, ms.c);
+    gl.bindRenderbuffer(gl.RENDERBUFFER, ms.d); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, n, gl.DEPTH_COMPONENT24, w, h); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, ms.d);
+    for (const [o, k] of [[full, 1], [g1, 4], [h1, 4], [g2, 12], [h2, 12]]) { o.w = Math.max(1, Math.round(w / k)); o.h = Math.max(1, Math.round(h / k)); gl.bindTexture(gl.TEXTURE_2D, o.t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, o.w, o.h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); for (const [p, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, p, v); gl.bindFramebuffer(gl.FRAMEBUFFER, o.f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, o.t, 0); }
+  }
+  const rgb = h => [1, 3, 5].map(i => (parseInt(h.slice(i, i + 2), 16) / 255) ** 1.25), { cos, sin } = Math;
+
+  let T = 0, turn = 0, tilt = .30, zoom = 1, vy = 0, last = 0, part = 1, dpr = Math.min(devicePixelRatio || 1, 2), slow = 0, seen = 0, hold = 0;
+  // the part of the screen the rose should sit in: centre x, centre y, width, height
+  let box = [.5, .5, 1, 1], want = box;
+  function draw(w, h, t, bx, y, p, zm) {
+    sizeTo(w, h); const f = 3.4, asp = w / h, tight = Math.min(1, bx[2] * asp / bx[3] / .9), room = bx[3] < .62 ? 2.75 : 3.45;
+    const D = Math.max(room * f / 2 / bx[3], 2.62 * f / 2 / (bx[2] * asp)) / zm + .4, cy = room < 3 ? -.32 : -.60;
+    const zv = [cos(p) * sin(y), sin(p), cos(p) * cos(y)], look = [(sin(t * .2) * .02), cy + (zm > 1 ? (1 - 1 / zm) * (.75) : 0), 0], c = TINTS[tint] || TINTS.pink;
+    const set = pr => { gl.useProgram(pr.p); gl.uniform3f(pr.u.X, cos(y), 0, -sin(y)); gl.uniform3f(pr.u.Y, -sin(p) * sin(y), cos(p), -sin(p) * cos(y)); gl.uniform3fv(pr.u.Z, zv); gl.uniform3f(pr.u.E, zv[0] * D + look[0], zv[1] * D + look[1], zv[2] * D); gl.uniform4f(pr.u.P, f / asp, f, bx[0] * 2 - 1, 1 - bx[1] * 2); gl.uniform1f(pr.u.T, t);[1, 2, 3].forEach(i => gl.uniform3fv(pr.u['c' + (i - 1)], rgb(c[i]))); };
+    gl.bindFramebuffer(gl.FRAMEBUFFER, ms.f); gl.viewport(0, 0, w, h); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST); gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+    set(S); gl.bindVertexArray(sVao); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(2, 6); gl.drawElementsInstanced(gl.TRIANGLES, NU * NV * 6, gl.UNSIGNED_SHORT, 0, parts.length); gl.disable(gl.POLYGON_OFFSET_FILL);
+    set(G); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex); gl.bindVertexArray(gVao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, Math.floor(count * part));
+    gl.disable(gl.DEPTH_TEST); gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, ms.f); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, full.f); gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    gl.useProgram(B.p); gl.bindVertexArray(qVao); const pass = (from, to, dx, dy) => { gl.bindFramebuffer(gl.FRAMEBUFFER, to.f); gl.viewport(0, 0, to.w, to.h); gl.bindTexture(gl.TEXTURE_2D, from.t); gl.uniform2f(B.u.d, dx / to.w, dy / to.h); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); };
+    pass(full, h1, 1, 0); pass(h1, g1, 0, 1); pass(g1, h2, 1, 0); pass(h2, g2, 0, 1); pass(g2, h2, 1.6, 0); pass(h2, g2, 0, 1.6);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, w, h); gl.useProgram(C.p);[full, g1, g2].forEach((o, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, o.t); }); gl.uniform1i(C.u.tx, 0); gl.uniform1i(C.u.g1, 1); gl.uniform1i(C.u.g2, 2); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.activeTexture(gl.TEXTURE0);
+  }
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches, api = { still, onTime: null };
+  function size() { const w = Math.round(innerWidth * dpr), h = Math.round(innerHeight * dpr); if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; } }
+  const angle = () => turn + .10 + .30 * sin(T * .22) * (still ? 0 : 1);
+  function frame(now) {
+    requestAnimationFrame(frame); if (document.hidden) { last = now; return; }
+    const real = now - last, dt = Math.min(.05, real / 1000 || 0); last = now; if (!still) T += dt;
+    // a slow phone gets fewer pixels first, then fewer letters
+    if (seen++ > 30 && real < 500) { slow = Math.max(0, slow + (real > 32 ? 1 : -.7)); if (slow > 24) { slow = 0; if (dpr > 1.2) dpr = Math.max(1.1, dpr * .75); else if (part > .5) part -= .15; } }
+    turn += vy; vy *= .93; hold = Math.max(0, hold - dt);
+    box = box.map((b, i) => still ? want[i] : b + (want[i] - b) * Math.min(1, dt * 2.4));
+    size(); draw(cv.width, cv.height, T, box, angle(), tilt, zoom); api.onTime?.(T);
+  }
+  // turning it
+  const pts = new Map(), clampTilt = v => Math.min(1.45, Math.max(-.35, v)), clampZoom = v => Math.min(5, Math.max(.7, v)); let gap = 0, moved = 0;
+  cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); if (pts.size === 1) moved = 0; gap = 0; });
+  cv.addEventListener('pointermove', e => {
+    const p = pts.get(e.pointerId); if (!p) return; const dx = e.clientX - p[0], dy = e.clientY - p[1]; pts.set(e.pointerId, [e.clientX, e.clientY]); moved += Math.abs(dx) + Math.abs(dy);
+    if (pts.size === 2) { const [m, n] = [...pts.values()], g = Math.hypot(m[0] - n[0], m[1] - n[1]); if (gap) zoom = clampZoom(zoom * g / gap); gap = g; return; }
+    vy = -dx * .0018; turn -= dx * .006; tilt = clampTilt(tilt + dy * .005);
+  });
+  const up = e => { if (pts.delete(e.pointerId) && moved < 8 && e.type === 'pointerup') api.onTap?.(); gap = 0; };
+  cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+  cv.addEventListener('wheel', e => { e.preventDefault(); zoom = clampZoom(zoom * Math.exp(-e.deltaY * .0012)); }, { passive: false });
+  cv.addEventListener('keydown', e => { const k = { ArrowLeft: [-.15, 0], ArrowRight: [.15, 0], ArrowUp: [0, .12], ArrowDown: [0, -.12] }[e.key]; if (k) { e.preventDefault(); turn += k[0]; tilt = clampTilt(tilt + k[1]); } else if (e.key === '+' || e.key === '=') zoom = clampZoom(zoom * 1.2); else if (e.key === '-') zoom = clampZoom(zoom / 1.2); });
+  cv.addEventListener('webglcontextlost', e => { e.preventDefault(); toast('The rose lost its picture. Reload the page to see it again.'); });
+
+  return Object.assign(api, {
+    look(t, text) { tint = t; setText(text); },
+    again() { key = null; },
+    play(from = 0) { T = still ? END + 1 : from; zoom = 1; tilt = .30; turn = 0; },
+    seat(b) { want = b; }, time: () => T, count: () => Math.floor(count * part),
+    start() { box = want; requestAnimationFrame(frame); },
+    // one finished frame, for pictures and PDFs
+    picture(w, h) { const p = part; part = 1; cv.width = w; cv.height = h; draw(w, h, END + 1, [.5, .5, 1, 1], .1, .30, 1); const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(cv, 0, 0); part = p; size(); return c; }
+  });
+})();
+
+// ---------- Page state ----------
+const DATA = JSON.parse($('data').textContent || '{}'), PAGE = 'https://sips840.github.io/REMOTE-MOUSE-IOS/rose/', WEB = !PAGE.startsWith('https://claude.ai'); // WEB: hosted as a plain page, where the note travels inside the link
+let sealed = DATA.sealed || {}, now = { to: '', note: '', from: '', tint: 'pink', set: 'code', words: '' };
+const wideScreen = matchMedia('(min-width:820px)');
+const slug = s => (s || '').normalize('NFKD').replace(/[^\w]+/g, '-').replace(/^-|-$/g, '').toLowerCase();
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const tidy = d => ({ to: String(d.to || '').slice(0, 60), note: String(d.note || '').slice(0, 3000), from: String(d.from || '').slice(0, 60), tint: Object.hasOwn(TINTS, d.tint) ? d.tint : 'pink', set: ['note', 'code', 'own'].includes(d.set) ? d.set : 'note', words: String(d.words || '').slice(0, 300) });
+const petalText = d => d.set === 'own' ? d.words : d.set === 'note' ? [d.to, d.note, d.from].filter(Boolean).join(' ') : '';
+
+let toastT; function toast(msg, act, fn) { const t = $('toast'), [s, b] = t.children; s.textContent = msg; b.hidden = !act; b.textContent = act || ''; b.onclick = () => { t.classList.remove('on'); fn(); }; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), act ? 8000 : 3200); }
+
+// ---------- Locking a note so only its link can open it ----------
+const ABC = 'abcdefghjkmnpqrstuvwxyz23456789', enc = new TextEncoder();
+const newCode = () => { let s = ''; while (s.length < 16) for (const b of crypto.getRandomValues(new Uint8Array(24))) if (b < 248 && s.length < 16) s += ABC[b % 31]; return s; };
+const sha = async s => new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(s)));
+const idOf = async code => [...(await sha('id:' + code)).slice(0, 8)].map(b => b.toString(16).padStart(2, '0')).join('');
+const keyOf = async code => crypto.subtle.importKey('raw', await sha('key:' + code), 'AES-GCM', false, ['encrypt', 'decrypt']);
+const b64 = u => btoa(Array.from(u, b => String.fromCharCode(b)).join('')), un64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+async function lock(d) { const iv = crypto.getRandomValues(new Uint8Array(12)); return { iv: b64(iv), box: b64(new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await keyOf(d.code), enc.encode(JSON.stringify(tidy(d)))))), at: Date.now() }; }
+async function unlock(code) { const e = sealed[await idOf(code)]; if (!e) return null; return tidy(JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: un64(e.iv) }, await keyOf(code), un64(e.box))))); }
+const linkOf = d => WEB ? d.url : PAGE + '#rose-' + d.code;
+
+// ---------- On a plain web page: the note itself, packed into the link ----------
+// Long notes are squeezed; short ones stay plain so older phones can open them. The last z shows the link was not cut, and + and / become characters chat apps leave alone.
+const through = async (u, s) => new Uint8Array(await new Response(new Blob([u]).stream().pipeThrough(s)).arrayBuffer());
+async function pack(d) { const t = tidy(d); let u = enc.encode(JSON.stringify([t.to, t.note, t.from, t.tint, t.set, t.set === 'own' ? t.words : ''])), z = 0; if (u.length > 700 && globalThis.CompressionStream) { u = await through(u, new CompressionStream('deflate-raw')); z = 1; } return `${PAGE}#note-${z}${b64(u).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '.')}z`; }
+async function unpack(hash) { const m = /^#?note-([01])([\w.-]+)z$/.exec(hash); if (!m) return null; let u = un64(m[2].replace(/-/g, '+').replace(/\./g, '/')); if (m[1] === '1') u = await through(u, new DecompressionStream('deflate-raw')); const [to, note, from, tint, set, words] = JSON.parse(new TextDecoder().decode(u)); return tidy({ to, note, from, tint, set, words }); }
+
+// ---------- The pane: code while it grows, then the note ----------
+const lines = [], LH = 23;
+{ let part = -1, n = 0; const hi = l => l.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]).replace(/("""[^"]*"""|"[^"]*")|\b(def|for|in|if|yield|continue|return)\b|\b(\w+)(?=\()|\b(\d+(?:\.\d+)?)\b/g, (m, s, k, f, d) => `<span class="${s ? 's' : k ? 'k' : f ? 'f' : 'n'}">${m}</span>`);
+  $('code').innerHTML = CODE.map(l => { if (l[0] === '#') { part++; const [file, state] = l.slice(2).split('|'); lines.head = { ...lines.head, [part]: { file, state, first: lines.length } }; if (!lines.length) return ''; lines.push(part); return '<div><i></i></div>'; } lines.push(part); return `<div><i>${++n}</i>${hi(l)}</div>`; }).join(''); }
+let onLine = -1, onPart = -1, noteAt = Infinity, noteOn = false, typed = -1, glyphs = 0;
+function pane(t) {
+  let p = 0; while (p < PARTS.length - 2 && t >= PARTS[p + 1]) p++;
+  const first = lines.head[p].first, end = lines.head[p + 1]?.first ?? lines.length, ln = Math.min(lines.length - 1, first + Math.floor((end - first) * Math.min(1, (t - PARTS[p]) / (PARTS[p + 1] - PARTS[p]))));
+  if (ln !== onLine) { const k = $('code').children; if (ln < onLine) for (const d of k) d.className = ''; for (let i = Math.max(0, onLine); i < ln; i++) k[i].className = 'was'; k[ln].className = 'now'; onLine = ln; $('code').style.transform = `translateY(${Math.round($('pBody').clientHeight * .5 - ln * LH - LH / 2)}px)`; }
+  const has = !!(now.note || now.to || now.from);
+  if (has && t >= noteAt && !noteOn) showNote();
+  if (!noteOn && p !== onPart) { onPart = p; $('pFile').textContent = lines.head[p].file; $('pState').textContent = lines.head[p].state; }
+  const done = Math.min(1, t / END), w = wideScreen.matches ? 20 : 12, k = Math.round(done * w), bar = `[${'#'.repeat(k)}${'-'.repeat(w - k)}]`;
+  if ($('pBar').textContent !== bar) $('pBar').textContent = bar;
+  const g = Math.floor((rose?.count() ?? 0) * Math.min(1, (t / 7.4) ** 2)); if (g !== glyphs) { glyphs = g; $('pCount').textContent = g.toLocaleString('en-US') + ' letters'; }
+  if (noteOn && typed >= 0) type(t);
+}
+const cut = (el, s, n, tip) => { el.textContent = ''; el.append(s.slice(0, n)); if (tip) el.append(document.createElement('b')); if (n < s.length) { const e = document.createElement('em'); e.textContent = s.slice(n); el.append(e); } };
+let typeFrom = 0, typeSpeed = 30;
+function type(t, all) {
+  const T3 = [now.to ? `For ${now.to}` : '', now.note, now.from ? `- ${now.from}` : ''], total = T3.join('').length, n = all ? total : Math.min(total, Math.max(0, Math.floor((t - typeFrom) * typeSpeed)));
+  if (n === typed) return; let left = n;['nTo', 'nBody', 'nFrom'].forEach((id, i) => { const c = Math.min(left, T3[i].length); cut($(id), T3[i], c, n < total && left >= 0 && left <= T3[i].length && (left > 0 || i === 0) && c === left); left -= c; $(id).hidden = !T3[i]; });
+  const box = $('note'), tip = box.querySelector('b'); if (tip) { const y = tip.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom; if (y > -28) box.scrollTop += y + 60; }
+  typed = n >= total ? -1 : n; if (n >= total) $('pState').textContent = 'delivered';
+}
+function showNote(all) {
+  noteOn = true; typed = -2; typeFrom = rose ? rose.time() : 0; typeSpeed = Math.max(26, (now.note.length + 40) / 14);
+  $('code').hidden = true; $('note').hidden = false; $('note').scrollTop = 0; $('pane').classList.add('told'); $('pFile').textContent = `${slug(now.to) ? 'for-' + slug(now.to) : 'note'}.txt`; $('pState').textContent = 'writing'; typed = 0; if (all || rose?.still || !rose) type(0, true); seat();
+}
+function hideNote() { noteOn = false; typed = -1; onPart = onLine = -1; for (const d of $('code').children) d.className = ''; $('code').hidden = false; $('note').hidden = true; $('pane').classList.remove('told'); }
+
+// ---------- Playing a rose ----------
+function seat() {
+  if (!rose) return; const desk = $('desk').classList.contains('on'), W = innerWidth, H = innerHeight;
+  if (wideScreen.matches) { const side = Math.min(640, W * .44), w = 1 - side / W; rose.seat([w / 2, .5, w, .94]); }
+  else { const top = 60 / H, bottom = desk ? .62 : $('pane').classList.contains('told') ? .5 : .34; rose.seat([.5, (top * .4 + 1 - bottom) / 2, 1, 1 - bottom - top * .4]); }
+}
+function play(d, from = 0, atOnce) {
+  now = tidy(d); hideNote(); noteAt = NOTE_AT; rose?.look(now.tint, petalText(now)); rose?.play(from); if (atOnce && (now.note || now.to)) showNote(true); if (!rose) { if (now.note || now.to) showNote(true); else pane(END); } seat();
+}
+const hint = m => { $('hint').hidden = !m; $('hint').textContent = m || ''; };
+
+// ---------- Soft music, made here note by note ----------
+let ac, tune, bus; const NOTES = [[220, 330, 440, 554, 659], [185, 277, 370, 554, 659], [147, 294, 440, 554, 740], [165, 330, 415, 494, 659]];
+function music(on) {
+  $('sound').setAttribute('aria-pressed', on); $('sound').setAttribute('aria-label', on ? 'Stop music' : 'Play music');
+  $('sound').innerHTML = `<svg class="i" viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6l-5 4z"/>${on ? '<path d="M16 9a4 4 0 0 1 0 6M18.500 6.500a8 8 0 0 1 0 11"/>' : '<path d="M17 10l4 4M21 10l-4 4"/>'}</svg>`;
+  clearInterval(tune); if (!on) { bus?.gain.linearRampToValueAtTime(0, ac.currentTime + .4); return; }
+  ac ||= new AudioContext(); ac.resume(); bus = ac.createGain(); bus.gain.value = .5; const echo = ac.createDelay(1), fb = ac.createGain(); echo.delayTime.value = .42; fb.gain.value = .38; bus.connect(ac.destination); bus.connect(echo); echo.connect(fb); fb.connect(echo); fb.connect(ac.destination);
+  const ping = (f, at, v, d) => { const o = ac.createOscillator(), g = ac.createGain(); o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(v, at + .03); g.gain.exponentialRampToValueAtTime(.0006, at + d); o.connect(g); g.connect(bus); o.start(at); o.stop(at + d + .1); };
+  let i = 0, at = ac.currentTime + .1; const run = () => { while (at < ac.currentTime + 1.2) { const c = NOTES[Math.floor(i / 8) % 4], k = [0, 2, 3, 4, 3, 2, 1, 2][i % 8]; if (i % 8 === 0) ping(c[0] / 2, at, .16, 3.6); ping(c[k], at, .09 + .03 * Math.random(), 2.2); at += .44; i++; } }; run(); tune = setInterval(run, 400);
+}
+
+// ---------- Keeping what you write: this device at once, your account when it can ----------
+const KEY = 'code-rose-v1'; let box = {}, coll = null, ready = false, trouble = false, deviceOk = true;
+try { box = JSON.parse(localStorage.getItem(KEY)) || {}; } catch { }
+const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(box)); deviceOk = true; } catch { deviceOk = false; } };
+const busy = {}, again = {};
+async function push(id) {
+  if (!coll) return; if (busy[id]) { again[id] = true; return; } busy[id] = true;
+  try { const d = box[id]; if (d?.wait) { const { wait: _, ...body } = d; if (d.gone) { await coll.doc(id).delete(); if (box[id]?.gone) delete box[id]; } else { await coll.doc(id).set(body); if (box[id]?.at === d.at) box[id].wait = false; } keep(); trouble = false; } }
+  catch (e) { trouble = true; if (e?.code === 'unavailable' && !again['r' + id]) { again['r' + id] = true; setTimeout(() => { again['r' + id] = false; push(id); }, 4000 + Math.random() * 2000); } }
+  busy[id] = false; if (again[id]) { again[id] = false; push(id); } status();
+}
+function status() { const d = box[cur]; $('saved').textContent = !d ? 'Saves as you type' : !d.wait && coll ? 'Saved to your account' : coll && !trouble ? 'Saving' : deviceOk ? 'Saved on this device' : 'Could not save here. Copy your note before you leave.'; }
+const all = () => Object.entries(box).filter(([, d]) => !d.gone).sort((a, b) => b[1].at - a[1].at);
+const sentAt = id => WEB ? box[id]?.sent : sealed[id]?.at, live = id => !!sentAt(id), stale = (id, d) => live(id) && d.at > sentAt(id);
+
+// ---------- The writing desk ----------
+let cur = null, saveT, shown = 'vList';
+const F = { fTo: 'to', fNote: 'note', fFrom: 'from', fSet: 'set', fWords: 'words' };
+$('tints').innerHTML = Object.entries(TINTS).map(([k, [n, , a, b]]) => `<label><input type="radio" name="tint" id="tint-${k}" value="${k}"><span style="--a:${a};--b:${b}">${n}</span></label>`).join('');
+const day = t => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+const nameOf = d => d.to || d.note.trim().split('\n')[0].slice(0, 40) || 'Untitled';
+function desk(v, title) { shown = v; for (const x of ['vList', 'vEdit', 'vSent']) $(x).hidden = x !== v; $('back').hidden = v === 'vList'; $('dTitle').textContent = title; $('desk').classList.add('on'); $('write').hidden = true; hint(''); stash(); seat(); if (v === 'vList') list(); }
+function shut() { $('desk').classList.remove('on'); stash(); seat(); if (owner) $('write').hidden = !!(now.note || now.to); $('flower').focus({ preventScroll: true }); }
+const stash = () => { try { sessionStorage.setItem(KEY, JSON.stringify({ v: $('desk').classList.contains('on') ? shown : '', cur })); } catch { } };
+function list() {
+  const q = $('find').value.trim().toLowerCase(), a = all(), hit = a.filter(([, d]) => !q || [d.to, d.note, d.from, d.words, day(d.at)].join(' ').toLowerCase().includes(q));
+  $('lState').textContent = !a.length ? (ready ? 'Nothing here yet. Start a new rose and it is kept here.' : 'Loading your roses') : !hit.length ? 'Nothing matches that search.' : ''; $('csv').disabled = !a.length;
+  $('list').textContent = ''; for (const [id, d] of hit) {
+    const li = document.createElement('li'), o = document.createElement('button'), n = document.createElement('b'), s = document.createElement('small'), x = document.createElement('button');
+    o.className = 'open'; n.textContent = nameOf(d); s.textContent = `${stale(id, d) ? 'Edited since you made the link' : live(id) ? 'Link ready' : 'Draft'}, ${day(d.at)}`; o.append(n, s); o.onclick = () => live(id) && !stale(id, d) ? sent(id) : edit(id);
+    x.className = 'sq quiet'; x.setAttribute('aria-label', `Delete ${nameOf(d)}`); x.innerHTML = '<svg class="i" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg>';
+    x.onclick = () => { if (!WEB && live(id) && !x.dataset.sure) { x.dataset.sure = 1; x.className = ''; x.textContent = 'Delete, and close the link'; setTimeout(() => { if (x.isConnected) list(); }, 5000); return; } remove(id, x); };
+    li.append(o, x); $('list').append(li);
+  }
+}
+async function remove(id, btn) {
+  const old = { ...box[id] }, bring = () => { box[id] = WEB ? old : { ...old, at: Date.now(), wait: true, gone: false }; keep(); push(id); list(); toast(WEB ? 'Your rose is back' : 'Your rose is back. Get the link again to reopen it.'); };
+  if (WEB) { delete box[id]; keep(); list(); toast(old.sent ? 'Deleted here. A link you already sent still opens.' : `Deleted ${nameOf(old)}`, 'Undo', bring); return; }
+  if (live(id)) { btn.disabled = true; btn.className = 'wait'; btn.textContent = 'Closing the link'; const next = { ...sealed }; delete next[id]; try { sessionStorage.setItem(KEY + '-back', JSON.stringify({ id, old })); } catch { } box[id] = { ...old, gone: true, wait: true, at: Date.now() }; keep(); push(id); if (!await publish(next)) { box[id] = { ...old, wait: true }; keep(); push(id); try { sessionStorage.removeItem(KEY + '-back'); } catch { } list(); return; } list(); toast('Deleted. The link no longer opens the note.', 'Undo', bring); return; }
+  box[id] = { ...old, gone: true, wait: true, at: Date.now() }; keep(); push(id); list(); toast(`Deleted ${nameOf(old)}`, 'Undo', bring);
+}
+async function edit(id) {
+  if (!id) { const code = newCode(); id = await idOf(code); cur = id; draft = { code, to: '', note: '', from: all()[0]?.[1].from || '', tint: 'pink', set: 'note', words: '', made: Date.now() }; } else { cur = id; draft = { ...box[id] }; }
+  for (const [f, k] of Object.entries(F)) $(f).value = draft[k]; ($('tint-' + draft.tint) || $('tint-pink')).checked = true; $('ownBox').hidden = draft.set !== 'own'; $('err').hidden = true; count(); desk('vEdit', live(id) ? 'Edit the note' : 'Write a note'); status(); $('seal').textContent = live(id) ? WEB ? 'Get the new link' : 'Update the link' : 'Get the link'; play(draft, END + 1); hideNote(); noteAt = Infinity;
+  if (wideScreen.matches) $('fTo').focus();
+}
+let draft = null; const count = () => { $('count').textContent = `${$('fNote').value.length} of 3000`; };
+function save() { clearTimeout(saveT); saveT = 0; if (!draft || !cur) return; const v = JSON.stringify(tidy(draft)); if (box[cur] && JSON.stringify(tidy(box[cur])) === v) return; if (!box[cur] && !draft.note.trim() && !draft.to.trim()) return; box[cur] = { ...draft, at: Date.now(), wait: true }; keep(); push(cur); status(); }
+$('vEdit').addEventListener('input', e => {
+  const k = F[e.target.id]; if (k) draft[k] = e.target.value; else if (e.target.name === 'tint') draft.tint = e.target.value; $('ownBox').hidden = draft.set !== 'own'; count(); $('err').hidden = true; $('saved').textContent = 'Saving'; clearTimeout(saveT); saveT = setTimeout(() => { save(); status(); now = tidy(draft); rose?.look(now.tint, petalText(now)); }, 500);
+});
+for (const ev of ['pagehide', 'visibilitychange']) addEventListener(ev, () => { if (saveT) save(); }, true);
+const fail = m => { $('err').textContent = m; $('err').hidden = false; $('err').scrollIntoView({ block: 'nearest' }); };
+
+// The page saves itself with the locked note inside, so the person who opens it needs no account.
+const SRC = { head: [...document.querySelectorAll('[data-k]')].map(e => e.outerHTML).join('\n'), css: $('css').textContent, ui: HTML0, app: $('app').textContent };
+const page = data => `<!doctype html>\n<html lang="en"><head><meta charset="utf-8">\n<title>A rose for you</title>\n${SRC.head}\n<style id="css">${SRC.css}</style>\n</head><body>\n<div id="ui">${SRC.ui}</div>\n<script type="application/json" id="data">${JSON.stringify(data).replace(/</g, '\\u003c')}</` + `script>\n<script id="app">${SRC.app}</` + `script>\n</body></html>\n`;
+async function publish(next) {
+  const a = await Promise.race([use('artifact'), wait(9000)]); if (!a) { toast('Links can only be made on claude.ai. Open this page there and try again.'); return false; }
+  try { await a.publish(page({ sealed: next })); sealed = next; return true; }
+  catch (e) { const m = { conflict: 'This page changed somewhere else. It is reloading; your note is safe, so try again.', not_writer: 'Only the owner of this page can make links.', not_granted: 'Only the owner of this page can make links.', rate_limited: 'That was a lot of saves. Wait a minute and try again.', too_large: 'This page is full. Delete an old rose and try again.' }[e?.code] || 'The link could not be saved. Check your connection and try again.'; toast(m); return false; }
+}
+$('seal').onclick = async () => {
+  save(); if (!draft.note.trim()) { fail('Write a note first, even one line.'); $('fNote').focus(); return; } if (draft.set === 'own' && !draft.words.trim()) { fail('Add the words you want in the petals, or pick another option.'); $('fWords').focus(); return; }
+  const b = $('seal'), was = b.textContent, id = cur; b.disabled = true; b.classList.add('wait'); b.textContent = 'Making the link'; let e; try { e = WEB ? await pack(box[id]) : await lock(box[id]); } catch { fail('This browser cannot lock notes. Try Safari or Chrome.'); }
+  if (e && WEB) { box[id] = { ...box[id], url: e, sent: Date.now() }; keep(); sent(id); toast('Your link is ready'); }
+  else if (e) { shown = 'vSent'; stash(); if (await publish({ ...sealed, [id]: e })) { sent(id); toast('Your link is ready'); } else { shown = 'vEdit'; stash(); } }
+  b.disabled = false; b.classList.remove('wait'); b.textContent = was;
+};
+$('watch').onclick = () => { save(); peek = 'vEdit'; $('desk').classList.remove('on'); play(draft); $('mine').lastElementChild.textContent = 'Back to writing'; };
+let peek = null;
+
+// ---------- Sending ----------
+let share = null, shareS = null;
+function access() { if (WEB) { $('access').className = 'ok'; $('share').hidden = !navigator.share; $('aText').textContent = $('url').value.length > 1800 ? 'This is a long note, so the link is long too. Send it to yourself first to check that your chat app keeps it whole, or send the offline page below.' : 'Anyone with the link can open it, with no account.'; return; }
+  const s = shareS?.access, ok = s === 'public', el = $('access'); el.className = ok ? 'ok' : ''; $('share').hidden = !shareS || shareS.action !== 'share'; $('share').textContent = shareS?.label || 'Share';
+  $('aText').textContent = ok ? 'Anyone with the link can open it, with no account.' : s === 'org' ? 'Right now only people in your organization can open it. For anyone else, press Share and allow anyone with the link.' : s ? 'Right now only you, or people you invited, can open it. Press Share and allow anyone with the link before you send it. You only do this once.' : 'Before you send the first one, use Share on this page and allow anyone with the link. You only do this once.'; }
+function sent(id) { cur = id; draft = { ...box[id] }; desk('vSent', `For ${nameOf(draft)}`.slice(0, 60)); const u = linkOf(draft); $('url').value = u; $('wa').href = 'https://wa.me/?text=' + encodeURIComponent(`${draft.to ? draft.to + ', this' : 'This'} is for you: ${u}`); access(); play(draft, END + 1); hideNote(); noteAt = Infinity; }
+$('copy').onclick = async () => { try { await navigator.clipboard.writeText($('url').value); toast('Link copied'); } catch { $('url').focus(); $('url').select(); toast('Press and hold the link to copy it'); } };
+$('url').onfocus = () => $('url').select();
+$('edit').onclick = () => edit(cur);
+$('see').onclick = () => { peek = 'vSent'; $('desk').classList.remove('on'); play(draft); $('mine').lastElementChild.textContent = 'Back'; };
+
+// ---------- Copies to keep ----------
+const stampName = (d, x) => { const t = new Date(), z = n => String(n).padStart(2, '0'); return `rose-for-${slug(d.to) || 'you'}-${t.getFullYear()}${z(t.getMonth() + 1)}${z(t.getDate())}.${x}`; };
+async function card(d) {
+  if (!rose) throw Error('no picture'); await document.fonts?.ready; rose.look(d.tint, petalText(d)); const W = 1200, pic = rose.picture(1200, 1300), c = document.createElement('canvas'), x = c.getContext('2d'), M = 100, f = '"JetBrains Mono",ui-monospace,Menlo,monospace', out = []; let fs = d.note.length > 1200 ? 24 : 32; x.font = `400 ${fs}px ${f}`;
+  for (const p of d.note.split('\n')) { let l = ''; for (let w of p.split(' ')) { while (x.measureText(w).width > W - 2 * M) { let n = w.length; while (x.measureText(w.slice(0, n)).width > W - 2 * M) n--; if (l) out.push(l); l = ''; out.push(w.slice(0, n)); w = w.slice(n); } const t = l ? l + ' ' + w : w; if (x.measureText(t).width > W - 2 * M) { out.push(l); l = w; } else l = t; } out.push(l); }
+  c.width = W; c.height = Math.ceil(1300 + 130 + out.length * fs * 1.6 + (d.from ? 90 : 0) + 90); x.fillStyle = '#000003'; x.fillRect(0, 0, W, c.height); x.drawImage(pic, 0, 0); let y = 1390; x.fillStyle = '#ff9ccb'; x.font = `700 56px ${f}`; x.fillText(d.to ? `For ${d.to}` : 'For you', M, y, W - 2 * M); y += 40; x.font = `400 ${fs}px ${f}`; x.fillStyle = '#eef4f2'; for (const l of out) { y += fs * 1.6; x.fillText(l, M, y); } if (d.from) { x.fillStyle = '#5fe0a0'; x.fillText(`- ${d.from}`, M, y + 80, W - 2 * M); } return c;
+}
+const blobOf = (c, t, q) => new Promise((r, j) => c.toBlob(b => b ? r(b) : j(Error('no picture')), t, q));
+async function pdf(d) { const c = await card(d), j = new Uint8Array(await (await blobOf(c, 'image/jpeg', .92)).arrayBuffer()), w = 595, h = (595 * c.height / c.width).toFixed(1), draw = `q ${w} 0 0 ${h} 0 0 cm /I Do Q`, parts = [], at = []; let n = 0; const add = p => { const u = typeof p === 'string' ? enc.encode(p) : p; parts.push(u); n += u.length; }; add('%PDF-1.4\n');
+  [['<</Type/Catalog/Pages 2 0 R>>'], ['<</Type/Pages/Kids[3 0 R]/Count 1>>'], [`<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${w} ${h}]/Resources<</XObject<</I 5 0 R>>>>/Contents 4 0 R>>`], [`<</Length ${draw.length}>>\nstream\n${draw}\nendstream`], [`<</Type/XObject/Subtype/Image/Width ${c.width}/Height ${c.height}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${j.length}>>\nstream\n`, j, '\nendstream']].forEach((o, i) => { at.push(n); add(`${i + 1} 0 obj\n`); o.forEach(add); add('\nendobj\n'); });
+  const x = n; add(`xref\n0 6\n0000000000 65535 f \n${at.map(a => String(a).padStart(10, '0') + ' 00000 n \n').join('')}trailer\n<</Size 6/Root 1 0 R>>\nstartxref\n${x}\n%%EOF`); return new Blob(parts, { type: 'application/pdf' }); }
+const text = d => `${d.to ? `For ${d.to}\n\n` : ''}${d.note}${d.from ? `\n\n- ${d.from}` : ''}\n`;
+async function give(filename, data) { if (WEB) { const a = document.createElement('a'), u = URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type: { html: 'text/html', csv: 'text/csv', txt: 'text/plain' }[filename.split('.').pop()] })); a.href = u; a.download = filename; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); toast(`Saved ${filename}`); return; }
+  const s = await Promise.race([use('downloads'), wait(6000)]); if (!s) throw Error('Saving files is not available in this view.'); await s.save({ filename, data }); toast(`Saved ${filename}`); }
+const giveSafe = async (b, name, fn) => { const was = b.textContent; b.disabled = true; b.classList.add('wait'); try { await give(name, await fn()); } catch (e) { if (e?.code !== 'declined') toast(e?.code === 'rate_limited' ? 'Finish the save that is already open first.' : 'The file could not be saved here. Try again, or open this page in a browser.'); } b.textContent = was; b.disabled = false; b.classList.remove('wait'); };
+for (const b of document.querySelectorAll('[data-x]')) b.onclick = () => { const d = tidy(draft), x = b.dataset.x; giveSafe(b, stampName(d, x), async () => x === 'png' ? blobOf(await card(d), 'image/png') : x === 'pdf' ? pdf(d) : x === 'html' ? page({ sealed: {}, gift: d }) : text(d)); };
+$('csv').onclick = () => giveSafe($('csv'), stampName({ to: 'everyone' }, 'csv'), () => { const q = s => { s = String(s ?? ''); if (/^[=+\-@\t]/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; }; return '\ufeff' + [['For', 'Note', 'Signed', 'Colour', 'Last change', 'Status', 'Link'], ...all().map(([id, d]) => [d.to, d.note, d.from, d.tint, new Date(d.at).toISOString(), stale(id, d) ? 'Edited since link' : live(id) ? 'Link ready' : 'Draft', live(id) ? linkOf(d) : ''])].map(r => r.map(q).join(',')).join('\r\n'); });
+
+// ---------- Buttons ----------
+let owner = false;
+$('write').onclick = () => all().length ? desk('vList', 'My roses') : edit();
+$('mine').onclick = () => { $('mine').lastElementChild.textContent = 'My roses'; if (peek) { const v = peek; peek = null; v === 'vSent' ? sent(cur) : edit(cur); return; } desk('vList', 'My roses'); };
+$('back').onclick = () => { save(); desk('vList', 'My roses'); }; $('shut').onclick = () => { save(); shut(); };
+$('fresh').onclick = () => edit(); $('find').oninput = list; $('replay').onclick = () => play(now);
+$('sound').onclick = () => { try { music($('sound').getAttribute('aria-pressed') !== 'true'); } catch { toast('Music is not available here'); } };
+addEventListener('keydown', e => { if (e.key === 'Escape' && $('desk').classList.contains('on')) { save(); shut(); } });
+addEventListener('resize', () => { onLine = -1; seat(); });
+$('note').addEventListener('click', () => { if (typed >= 0) type(0, true); });
+if (rose) { rose.onTime = pane; rose.onTap = () => { if (typed >= 0) type(0, true); }; }
+
+// ---------- Opening ----------
+async function route(atOnce) {
+  const m = /^#?rose-([a-z2-9]{16})$/.exec(location.hash); hint('');
+  if (DATA.gift) return play(DATA.gift);
+  if (WEB && /^#(note|rose)-/.test(location.hash)) { let d = null; try { d = await unpack(location.hash); } catch { } $('write').hidden = true; if (d) return play(d); play({ set: 'code' }); return hint('This link did not arrive whole. Ask whoever sent it to copy the full link and send it again.'); }
+  if (WEB && owner && !$('desk').classList.contains('on')) $('write').hidden = false;
+  if (m) { let d = null; try { d = await unlock(m[1]); } catch { } if (d) { $('write').hidden = true; return play(d); } play({ set: 'code' }); return hint('This note is no longer here. Ask whoever sent it for a new link.'); }
+  play({ set: 'code' }, atOnce ? END + 1 : 0);
+  if (!owner && Object.keys(sealed).length) setTimeout(() => { if (!owner && !location.hash) hint('Were you sent a note? Open the full link you were given.'); }, 9000);
+}
+addEventListener('hashchange', () => { if (!$('desk').classList.contains('on')) route(); });
+music(false); let past = {}; try { past = JSON.parse(sessionStorage.getItem(KEY)) || {}; } catch { }
+route(!!past.v); rose?.start(); document.fonts?.load('700 40px "JetBrains Mono"').then(() => { rose?.again(); rose?.look(now.tint, petalText(now)); }).catch(() => { });
+
+(async () => {
+  if (DATA.gift) return;
+  if (WEB) {
+    const visit = /^#(note|rose)-/.test(location.hash); owner = ready = true; $('mine').hidden = visit && !all().length; $('write').hidden = visit;
+    $('about').textContent = 'The note travels inside the link, so anyone who has the link can read it. A link you have sent cannot be changed or taken back; if you edit the note, send the new link.';
+    $('share').textContent = 'Send with another app'; $('share').onclick = () => navigator.share({ title: 'A rose for you', url: $('url').value }).catch(e => { if (e.name !== 'AbortError') toast('Could not open the share menu. Copy the link instead.'); });
+    navigator.storage?.persist?.().catch(() => { });
+    if (!visit) { if (past.v === 'vList') desk('vList', 'My roses'); else if (past.v && box[past.cur]) past.v === 'vSent' && live(past.cur) ? sent(past.cur) : edit(past.cur); }
+    return;
+  }
+  const user = await use('user'); if (!(await user?.canEdit())) return;
+  owner = true; hint(''); $('mine').hidden = false; const mine = /^#?rose-/.test(location.hash); $('write').hidden = mine;
+  if (past.v === 'vList') desk('vList', 'My roses'); else if (past.v && box[past.cur]) past.v === 'vSent' && live(past.cur) ? (sent(past.cur), toast('Your link is ready')) : edit(past.cur);
+  try { const b = JSON.parse(sessionStorage.getItem(KEY + '-back')); sessionStorage.removeItem(KEY + '-back'); if (b && !live(b.id)) toast('Deleted. The link no longer opens the note.', 'Undo', () => { box[b.id] = { ...b.old, at: Date.now(), wait: true }; keep(); push(b.id); list(); toast('Your rose is back. Get the link again to reopen it.'); }); } catch { }
+  use('ui').then(async ui => { if (ui) share = await ui.share({ at: $('share'), change(s) { shareS = s; access(); } }); }).catch(() => { }); $('share').onclick = () => share?.set({ open: !shareS?.open });
+  const slowT = setTimeout(() => { if (!ready) { ready = true; if (shown === 'vList') list(); } }, 10000), done = () => { clearTimeout(slowT); ready = true; if (shown === 'vList') list(); status(); };
+  const [db, id] = await Promise.all([use('db'), user.id()]); if (!db || !id) return done();
+  coll = db.collection('data/users/' + id);
+  coll.onSnapshot(s => { const got = new Set(); for (const x of s.docs) { got.add(x.id); const d = x.data(), mineD = box[x.id]; if (typeof d?.code === 'string' && (!mineD || (!mineD.wait && d.at >= mineD.at) || (!mineD.gone && d.at > mineD.at))) box[x.id] = { ...tidy(d), code: d.code, at: +d.at || 0, made: +d.made || 0, wait: false }; }
+    if (!s.metadata.fromCache) { for (const k in box) if (!got.has(k) && !box[k].wait) delete box[k]; keep(); done(); for (const k in box) if (box[k].wait) push(k); } }, () => { coll = null; trouble = true; done(); });
+})();
+}
+</script>
+</body></html>
